@@ -583,6 +583,37 @@ class SettingsTests(unittest.TestCase):
             settings = json.loads(cc.render_settings(Path(tmp)))
         self.assertEqual(settings.get('autoMode'), self.repo_auto_mode())
 
+    def render_with_machine_settings(self, text):
+        """render_settings with `text` as this machine's claude-settings.json (None: no such file)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / 'config.toml'
+            if text is not None:
+                (Path(tmp) / 'claude-settings.json').write_text(text, encoding='utf-8')
+            with patch.object(cc, 'machine_config_path', lambda: config):
+                return json.loads(cc.render_settings(Path(tmp) / 'claude'))
+
+    def test_machine_settings_are_a_merge_patch_over_the_repo_settings(self):
+        repo = self.render_with_machine_settings(None)
+        self.assertIn('permissions', repo)
+        patched = self.render_with_machine_settings(json.dumps({
+            'theme': 'light',
+            'env': {'MACHINE_ONLY': '1'},
+            'permissions': {'allow': ['Read']},
+            'skillOverrides': None,
+        }))
+        self.assertEqual(patched['theme'], 'light')
+        self.assertEqual(patched['env']['MACHINE_ONLY'], '1')
+        for key, value in repo.get('env', {}).items():
+            self.assertEqual(patched['env'][key], value)
+        self.assertEqual(patched['permissions']['allow'], ['Read'])
+        self.assertEqual(patched['permissions']['deny'], repo['permissions']['deny'])
+        self.assertNotIn('skillOverrides', patched)
+
+    def test_machine_settings_that_are_not_a_json_object_are_refused(self):
+        for text in ('{"theme": ', '["theme"]'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'claude-settings.json'):
+                self.render_with_machine_settings(text)
+
 
 class RepoCheckTests(unittest.TestCase):
     def git(self, *args):

@@ -153,6 +153,22 @@ skills = ["some-skill", "another-skill"]
 - `check` reads the cached clones, so `--local-only` stays offline. Without it,
   `check` also reports a source with commits the cache lacks.
 
+Claude settings that differ on one machine go into `claude-settings.json` beside
+`config.toml`. Install applies it to the repo's `settings.json` as a
+[JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386): an object merges key
+by key, `null` removes a key, and any other value, a list too, replaces the repo's.
+It is JSON, not TOML, because removing a key takes a `null`. The keys Claude Code
+owns (`model`, `effortLevel`, `modelSettings`) stay as installed, and the
+`[models]` effort cap still sets `maxEffortLevel`.
+
+```json
+{
+  "theme": "light",
+  "env": { "MY_VAR": "1" },
+  "attribution": null
+}
+```
+
 ## Vault
 
 The skills under `skills/vault/` keep a private markdown vault of projects,
@@ -178,7 +194,8 @@ has no applicable `AGENTS.override.md` or `AGENTS.md`.
 The Codex settings merge preserves unrelated settings, tables, and comments.
 Its hook merge preserves other handlers. Models, permissions, and MCP settings
 remain machine-local. Claude's `settings.json` is managed as before, except its
-installed model, effort level, and model settings take precedence.
+installed model, effort level, and model settings take precedence, and a
+machine's `claude-settings.json` patches it ([Machine config](#machine-config)).
 
 Claude-only `rules/` files are copied into the Claude rules directory; other
 files there remain machine-local. For Codex, the installed instructions ask the

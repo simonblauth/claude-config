@@ -878,12 +878,42 @@ def render_codex_hooks(cfg: Path) -> bytes:
 SETTINGS_LOCAL_KEYS = ("model", "effortLevel", "modelSettings")
 
 
+def merge_patch(target, patch):
+    """RFC 7386 JSON Merge Patch: objects merge key by key, null removes a key, anything else replaces."""
+    if not isinstance(patch, dict):
+        return patch
+    out = dict(target) if isinstance(target, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            out.pop(key, None)
+        else:
+            out[key] = merge_patch(out.get(key), value)
+    return out
+
+
+def machine_settings() -> dict:
+    """This machine's claude-settings.json beside config.toml: a merge patch over the repo's settings.json.
+    JSON, not TOML, because removing a repo key takes a null."""
+    path = machine_config_path().with_name("claude-settings.json")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise ValueError(f"{path}: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: the top level is an object")
+    return data
+
+
 def render_settings(cfg: Path) -> bytes:
     """Repo settings for this machine, keeping keys Claude Code owns."""
     text = (REPO / "settings.json").read_text(encoding="utf-8")
     text = text.replace("{{UV}}", json_escape(uv_executable()))
     text = text.replace("{{REPO}}", json_escape(str(REPO)))
-    planned = json.loads(text)
+    planned = merge_patch(json.loads(text), machine_settings())
     cap = machine_config()["models"]["claude"]["max_effort"]
     if cap != "max":
         planned["maxEffortLevel"] = cap
