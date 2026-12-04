@@ -583,6 +583,55 @@ class SettingsTests(unittest.TestCase):
             settings = json.loads(cc.render_settings(Path(tmp)))
         self.assertEqual(settings.get('autoMode'), self.repo_auto_mode())
 
+    def render_with_machine_settings(self, text, owned_remotes=None, installed=None):
+        """render_settings with `text` as this machine's claude-settings.json (None: no such file)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / 'config.toml'
+            (Path(tmp) / 'claude' / 'rules').mkdir(parents=True)
+            if text is not None:
+                (Path(tmp) / 'claude-settings.json').write_text(text, encoding='utf-8')
+            if owned_remotes is not None:
+                (Path(tmp) / 'claude' / 'rules' / 'owned-remotes.md').write_text(owned_remotes)
+            if installed is not None:
+                (Path(tmp) / 'claude' / 'settings.json').write_text(json.dumps(installed))
+            with patch.object(cc, 'machine_config_path', lambda: config):
+                return json.loads(cc.render_settings(Path(tmp) / 'claude'))
+
+    def test_machine_settings_are_a_merge_patch_over_the_repo_settings(self):
+        repo = self.render_with_machine_settings(None)
+        self.assertIn('permissions', repo)
+        patched = self.render_with_machine_settings(json.dumps({
+            'theme': 'light',
+            'env': {'MACHINE_ONLY': '1'},
+            'permissions': {'allow': ['Read']},
+            'skillOverrides': None,
+        }))
+        self.assertEqual(patched['theme'], 'light')
+        self.assertEqual(patched['env']['MACHINE_ONLY'], '1')
+        for key, value in repo.get('env', {}).items():
+            self.assertEqual(patched['env'][key], value)
+        self.assertEqual(patched['permissions']['allow'], ['Read'])
+        self.assertEqual(patched['permissions']['deny'], repo['permissions']['deny'])
+        self.assertNotIn('skillOverrides', patched)
+
+    def test_machine_settings_can_remove_the_hooks(self):
+        self.assertNotIn('hooks', self.render_with_machine_settings('{"hooks": null}'))
+
+    def test_machine_settings_replace_the_auto_mode_owned_remotes_extend(self):
+        settings = self.render_with_machine_settings('{"autoMode": "off"}', '- github.com/org/*\n')
+        self.assertEqual(settings['autoMode'], 'off')
+
+    def test_installed_model_and_effort_cap_win_over_machine_settings(self):
+        settings = self.render_with_machine_settings(
+            '{"model": "haiku", "maxEffortLevel": "max"}', installed={'model': 'opus'})
+        self.assertEqual(settings['model'], 'opus')
+        self.assertEqual(settings['maxEffortLevel'], 'xhigh')
+
+    def test_machine_settings_that_are_not_a_json_object_are_refused(self):
+        for text in ('{"theme": ', '["theme"]'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'claude-settings.json'):
+                self.render_with_machine_settings(text)
+
 
 class RepoCheckTests(unittest.TestCase):
     def git(self, *args):

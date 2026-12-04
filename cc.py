@@ -878,23 +878,46 @@ def render_codex_hooks(cfg: Path) -> bytes:
 SETTINGS_LOCAL_KEYS = ("model", "effortLevel", "modelSettings")
 
 
+def merge_patch(target, patch):
+    """RFC 7386 JSON Merge Patch: objects merge key by key, null removes a key, anything else replaces."""
+    if not isinstance(patch, dict):
+        return patch
+    out = dict(target) if isinstance(target, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            out.pop(key, None)
+        else:
+            out[key] = merge_patch(out.get(key), value)
+    return out
+
+
+def machine_settings() -> dict:
+    """This machine's claude-settings.json beside config.toml: a merge patch over the repo's settings.json.
+    JSON, not TOML, because removing a repo key takes a null."""
+    path = machine_config_path().with_name("claude-settings.json")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise ValueError(f"{path}: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: the top level is an object")
+    return data
+
+
 def render_settings(cfg: Path) -> bytes:
     """Repo settings for this machine, keeping keys Claude Code owns."""
     text = (REPO / "settings.json").read_text(encoding="utf-8")
     text = text.replace("{{UV}}", json_escape(uv_executable()))
     text = text.replace("{{REPO}}", json_escape(str(REPO)))
     planned = json.loads(text)
-    cap = machine_config()["models"]["claude"]["max_effort"]
-    if cap != "max":
-        planned["maxEffortLevel"] = cap
-    installed = read_json(cfg / "settings.json")
     enabled = machine_config()["hooks"]
     for name, event in OPT_IN_HOOKS.items():
         if not enabled.get(name):
             drop_hook(planned["hooks"], event, f"{name}.py")
-    for key in SETTINGS_LOCAL_KEYS:
-        if key in installed:
-            planned[key] = installed[key]
     # The auto mode classifier trusts only the working repo's remotes by
     # default; this lets it allow writes to the other owned repos. It cannot
     # check visibility, so a `(private)` entry would trust public repos too.
@@ -904,6 +927,15 @@ def render_settings(cfg: Path) -> bytes:
         env = planned.setdefault("autoMode", {}).setdefault("environment", ["$defaults"])
         env.append("Source control: owned remotes, where the Owned remotes rules in CLAUDE.md "
                    f"let Claude push its branches and write issues and PRs: {', '.join(owned)}")
+    # After every step that reads the repo's shape, so the patch may remove or replace any key.
+    planned = merge_patch(planned, machine_settings())
+    cap = machine_config()["models"]["claude"]["max_effort"]
+    if cap != "max":
+        planned["maxEffortLevel"] = cap
+    installed = read_json(cfg / "settings.json")
+    for key in SETTINGS_LOCAL_KEYS:
+        if key in installed:
+            planned[key] = installed[key]
     return (json.dumps(planned, indent=2) + "\n").encode("utf-8")
 
 
