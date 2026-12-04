@@ -913,15 +913,17 @@ def render_settings(cfg: Path) -> bytes:
     text = (REPO / "settings.json").read_text(encoding="utf-8")
     text = text.replace("{{UV}}", json_escape(uv_executable()))
     text = text.replace("{{REPO}}", json_escape(str(REPO)))
-    planned = merge_patch(json.loads(text), machine_settings())
-    cap = machine_config()["models"]["claude"]["max_effort"]
-    if cap != "max":
-        planned["maxEffortLevel"] = cap
-    installed = read_json(cfg / "settings.json")
+    planned = json.loads(text)
     enabled = machine_config()["hooks"]
     for name, event in OPT_IN_HOOKS.items():
         if not enabled.get(name):
             drop_hook(planned["hooks"], event, f"{name}.py")
+    # After the opt-in hooks are dropped, so the patch may remove or re-add any hook.
+    planned = merge_patch(planned, machine_settings())
+    cap = machine_config()["models"]["claude"]["max_effort"]
+    if cap != "max":
+        planned["maxEffortLevel"] = cap
+    installed = read_json(cfg / "settings.json")
     for key in SETTINGS_LOCAL_KEYS:
         if key in installed:
             planned[key] = installed[key]

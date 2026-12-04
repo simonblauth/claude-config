@@ -609,6 +609,9 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(patched['permissions']['deny'], repo['permissions']['deny'])
         self.assertNotIn('skillOverrides', patched)
 
+    def test_machine_settings_can_remove_the_hooks(self):
+        self.assertNotIn('hooks', self.render_with_machine_settings('{"hooks": null}'))
+
     def test_machine_settings_that_are_not_a_json_object_are_refused(self):
         for text in ('{"theme": ', '["theme"]'):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'claude-settings.json'):
