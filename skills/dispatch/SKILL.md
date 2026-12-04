@@ -29,7 +29,7 @@ Arguments:
 
 - `--parallel N`: subagents running at once. Default 3.
 - `--max N`: targets per run. Default 10. A selection larger than `--max` keeps the first N in step 2's order and names the rest in the summary.
-- `--max-per-repo N`: claimed issues a repo may hold, for `issue-to-pr`. Default 3. Step 2's stop rule counts against it.
+- `--max-per-repo N`: claimed issues a repo may hold, for `issue-to-pr`. Default 10. Step 2's stop rule counts against it.
 - `--dry-run`: run steps 0 to 2 and stop, writing nothing. It prints the targets, and every write a real run would make in steps 2 and 3: stale claims cleared, issues handed back for a failed dependency, labels created.
 - Anything else after the skill name passes through to the skill, for example `quick` or `modernize` for `improve`.
 
