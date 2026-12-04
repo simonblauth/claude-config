@@ -1,10 +1,12 @@
 diff --git a/SKILL.md b/SKILL.md
-index dcb12f2..02d698f 100644
+index c71d052..b75fec3 100644
 --- a/SKILL.md
 +++ b/SKILL.md
-@@ -30,4 +30,4 @@ It prints the first path whose opening typed prompt carries the fragment. Do not
- Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill.
+@@ -42,6 +42,4 @@ Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and
+ If the request includes a decision question, answer it yourself as a separate deliverable after synthesizing the findings, using transcript evidence to explain the decision. Give that answer before waiting for edit approval.
  
  
 -Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.claude/skills/<skill>/` or `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/<skill>/`. For a pstack skill, also say that the copy becomes a separate skill named `<skill>`, beside the plugin's own copy (`pstack:<skill>` on Claude Code). pstack's routing can keep invoking the plugin's copy, so the edit is certain to apply only when the copy is invoked by its own name. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
+-
+-For an existing project or personal skill, show its current path before approval and edit it there instead of copying it. On other runtimes, use that runtime's skill directories. Resolve symlinks when you check that a destination is outside the installed plugin, and copy the skill folder only if the destination does not exist yet.
 +Never edit an installed copy that something else generates, such as a plugin cache or a configuration repository's install. Before approval, show each edit's destination: the skill's source. Do not push or open a PR unless the user asks.

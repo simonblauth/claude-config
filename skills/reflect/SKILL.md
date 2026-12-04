@@ -17,5 +17,7 @@ To read the whole transcript, including turns compacted out of your context, loc
 
 Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill.
 
+If the request includes a decision question, answer it yourself as a separate deliverable after synthesizing the findings, using transcript evidence to explain the decision. Give that answer before waiting for edit approval.
+
 
 Never edit an installed copy that something else generates, such as a plugin cache or a configuration repository's install. Before approval, show each edit's destination: the skill's source. Do not push or open a PR unless the user asks.
