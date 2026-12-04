@@ -918,15 +918,6 @@ def render_settings(cfg: Path) -> bytes:
     for name, event in OPT_IN_HOOKS.items():
         if not enabled.get(name):
             drop_hook(planned["hooks"], event, f"{name}.py")
-    # After the opt-in hooks are dropped, so the patch may remove or re-add any hook.
-    planned = merge_patch(planned, machine_settings())
-    cap = machine_config()["models"]["claude"]["max_effort"]
-    if cap != "max":
-        planned["maxEffortLevel"] = cap
-    installed = read_json(cfg / "settings.json")
-    for key in SETTINGS_LOCAL_KEYS:
-        if key in installed:
-            planned[key] = installed[key]
     # The auto mode classifier trusts only the working repo's remotes by
     # default; this lets it allow writes to the other owned repos. It cannot
     # check visibility, so a `(private)` entry would trust public repos too.
@@ -936,6 +927,15 @@ def render_settings(cfg: Path) -> bytes:
         env = planned.setdefault("autoMode", {}).setdefault("environment", ["$defaults"])
         env.append("Source control: owned remotes, where the Owned remotes rules in CLAUDE.md "
                    f"let Claude push its branches and write issues and PRs: {', '.join(owned)}")
+    # After every step that reads the repo's shape, so the patch may remove or replace any key.
+    planned = merge_patch(planned, machine_settings())
+    cap = machine_config()["models"]["claude"]["max_effort"]
+    if cap != "max":
+        planned["maxEffortLevel"] = cap
+    installed = read_json(cfg / "settings.json")
+    for key in SETTINGS_LOCAL_KEYS:
+        if key in installed:
+            planned[key] = installed[key]
     return (json.dumps(planned, indent=2) + "\n").encode("utf-8")
 
 

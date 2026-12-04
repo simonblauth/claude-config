@@ -583,12 +583,15 @@ class SettingsTests(unittest.TestCase):
             settings = json.loads(cc.render_settings(Path(tmp)))
         self.assertEqual(settings.get('autoMode'), self.repo_auto_mode())
 
-    def render_with_machine_settings(self, text):
+    def render_with_machine_settings(self, text, owned_remotes=None):
         """render_settings with `text` as this machine's claude-settings.json (None: no such file)."""
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / 'config.toml'
             if text is not None:
                 (Path(tmp) / 'claude-settings.json').write_text(text, encoding='utf-8')
+            if owned_remotes is not None:
+                (Path(tmp) / 'claude' / 'rules').mkdir(parents=True)
+                (Path(tmp) / 'claude' / 'rules' / 'owned-remotes.md').write_text(owned_remotes)
             with patch.object(cc, 'machine_config_path', lambda: config):
                 return json.loads(cc.render_settings(Path(tmp) / 'claude'))
 
@@ -611,6 +614,10 @@ class SettingsTests(unittest.TestCase):
 
     def test_machine_settings_can_remove_the_hooks(self):
         self.assertNotIn('hooks', self.render_with_machine_settings('{"hooks": null}'))
+
+    def test_machine_settings_replace_the_auto_mode_owned_remotes_extend(self):
+        settings = self.render_with_machine_settings('{"autoMode": "off"}', '- github.com/org/*\n')
+        self.assertEqual(settings['autoMode'], 'off')
 
     def test_machine_settings_that_are_not_a_json_object_are_refused(self):
         for text in ('{"theme": ', '["theme"]'):
