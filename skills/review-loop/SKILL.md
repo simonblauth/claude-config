@@ -74,11 +74,11 @@ A finding filed against a fixed mechanism is that signal. Round N fixed a sympto
 
 ## 5. Stop and report
 
-The loop ends on a **clean round** (a reviewer that returns no findings) or on the **budget** (three rounds run). These are different outcomes, and the hand-back names which one happened. Three rounds still finding things is a result, not a success: say what the open findings are. List the out-of-scope findings separately, each with the issue it belongs in.
+The loop ends on a **clean round** (a reviewer that returns no findings) or on the **budget** (three rounds run). These are different outcomes, and the hand-back names which one happened, along with each round's reviewer. Three rounds still finding things is a result, not a success: say what the open findings are. List the out-of-scope findings separately, each with the issue it belongs in.
 
 ## 6. Summary note
 
-One note on the request, recording the rounds run, each finding fixed with its commit, each finding declined with its reason, and whether those commits are pushed or still local. The forge's command comes from the file step 1 resolved.
+One note on the request, under your attribution line as the global instructions define it. It records the rounds run, each round's reviewer (its model and effort, or the other runtime and the model that ran), how the loop stopped, each finding fixed with its commit, each finding declined with its reason, and whether those commits are pushed or still local. The forge's command comes from the file step 1 resolved.
 
 One note, not one thread per finding. An agent opening threads against its own request and then replying to itself is theater, and the note is what a human reads. On a plain branch with no request, skip this step and put the summary in the hand-back alone.
 

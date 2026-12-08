@@ -90,7 +90,8 @@
     "unslop": "user-invocable-only"
   },
   "attribution": {
-    "commit": ""
+    "commit": "",
+    "pr": ""
   },
   "model": "claude-opus-5-5",
   "effortLevel": "medium",
