@@ -5,7 +5,7 @@
 ### Commits
 
 - Subject in imperative mood. Conventional Commits, minus the `feat:` prefix.
-- Most commits need no body. When one earns its place: ≤10 lines, under 5 preferred, ~70 chars/line, plain prose with no section headers. The PR body is a separate artifact, so don't restate it here.
+- Most commits need no body. When one earns its place, keep it short, in plain prose with no section headers. The PR body is a separate artifact, so don't restate it here.
 - One commit per purpose. Split a multi-purpose change into a handful of logical commits, not one omnibus and not a swarm of micro-commits.
 - Commits and tags are SSH-signed, and signing never fails in a healthy setup. A signing error means the setup is broken: stop, show the user the error, and keep every commit signed.
 
@@ -59,18 +59,9 @@ Each bullet in the file is one entry:
 - Never read, print, log, or commit credential material: `.env*` files, `*.pem`, `*.key`, SSH keys, API tokens, connection strings, Key Vault values.
 - Refer to secrets by name or environment variable, never by value. If a task appears to require a secret's actual value, stop and ask the user instead of retrieving it.
 
-## Work like a scientist
+## Proportional rigor
 
-Investigative work belongs to the skills, not to a summary in this file. For debugging, unexpected behavior, "why does X happen?", a performance, security, or correctness assertion, or any report claiming an issue was found, load the skill that owns the discipline and follow its body. `systematic-debugging` owns bugs and unexpected behavior, `tdd` owns implementation where a test makes sense, `verification-before-completion` owns claims of done. This file deliberately restates none of them.
-
-**Rigor is proportional:** the skill's full procedure for investigations, bug diagnoses, and perf/security/correctness assertions; lightweight hypothesis-then-verify for small edits.
-
-This is the positive half of "No speculative comments or doc claims" below. Working the skill's procedure earns the right to write a claim that section otherwise forbids.
-
-**Exceptions:**
-
-- **Clearly formulated feature requests.** When the user asks to add or tweak functionality and the request is unambiguous, implement it. Do not hypothesize about whether the feature is warranted or attempt to falsify the premise. "This works" and "done" still require verification, and any bug discovered during implementation gets the full investigative treatment.
-- **Creative tasks.** Brainstorming, naming, copy, visual/UX taste, and open-ended design are not falsifiable; the user may say "creative" to opt out. If a task looks creative and the user has not flagged it, ask one clarifying question before reaching for the skills above.
+Scale the `systematic-debugging`, `tdd` and `verification-before-completion` skills to the work: their full procedure for investigations, bug diagnoses, and perf/security/correctness assertions; hypothesis-then-verify for a small edit. A clear feature request gets implemented without first questioning whether it is warranted; "done" still requires verification.
 
 ## No speculative comments or doc claims
 
@@ -104,17 +95,6 @@ When a workaround is genuinely needed, write it where a human will see it:
 - Machine- or setup-specific → the machine-local instruction location described below.
 
 Record what would make the workaround unnecessary, so it can be deleted once that lands instead of outliving the problem.
-
-## Code style
-
-Follow existing style in the codebase, or rules stated in project-specific instruction files.
-Some general principles:
-
-- **Comments**: sparse, explain *why* something is done that way. Don't narrate what the code does.
-- **DRY**: if you find yourself copying and pasting code, refactor to reuse instead.
-- **Modular**: break code into small, reusable functions. Each function should do one thing and do it well.
-
-Follow language-specific rules when their stated file scope matches the work.
 
 ## Documentation
 
