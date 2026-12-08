@@ -77,7 +77,7 @@ Push the round's commits, then request the next round. The loop stops on the fir
 - **A round that pushed nothing**: every finding was declined. HEAD did not move, so another review would read the same code.
 - **The budget**: three rounds reviewed. Open findings are a result, not a success; the hand-back lists them.
 
-Step 9 names which one it was. Then post the summary comment below: the rounds run, each finding fixed with its commit, each finding declined with its reason.
+Step 9 names which one it was. Then post the summary comment below: the rounds run, each round's reviewer, how the loop stopped, each finding fixed with its commit, each finding declined with its reason.
 
 ### Any reviewer
 
