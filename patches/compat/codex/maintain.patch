@@ -1,0 +1,21 @@
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -3,11 +3,11 @@
+ description: >
+   Use when the user asks to act as maintainer of a repository, or to write or
+   revise its MAINTAINING.md charter. Runs only on /maintain.
+-argument-hint: "[--init] [repo path]"
+-disable-model-invocation: true
+ ---
+ 
+ # Maintain
++
++Arguments: [--init] [repo path]
+ 
+ A maintainer agent decides on agent-written pull requests: merge, send back, or escalate to the owner. It decides from the repo's **charter**, the file `MAINTAINING.md` at the repo root. The charter is the on-switch: in a repo without one, a maintainer reports and merges nothing.
+ 
+--- /dev/null
++++ b/agents/openai.yaml
+@@ -0,0 +1,2 @@
++policy:
++  allow_implicit_invocation: false
