@@ -100,7 +100,7 @@ Record what would make the workaround unnecessary, so it can be deleted once tha
 
 ### README
 
-- The main README of a repository is meant for humans to quickly read and understand. Keep it concise and meaningful. Examples are welcome. If the scope becomes too large, create separate documentation files and link to them from the README.
+- A repository's main README is a page a human reads in a minute: what the project is, setup, one or two examples, and links to further reading. Everything else lives in separate documentation files behind those links. A change that adds a feature documents it there and gives the README a link at most.
 
 ### Where a rule goes
 
