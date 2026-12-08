@@ -24,7 +24,7 @@
 
 ### Attribution
 
-An issue, a pull or merge request, a comment or a review reply is **the user's own** when the user asked for that write in the conversation, such as "open an issue for this": post it plain. Every other one is **autonomous**: a write that a skill's steps prescribe, and any write from a dispatched run, a scheduled run or a subagent. An autonomous write starts with one attribution line:
+An issue, a pull or merge request, a comment or a review reply is **the user's own** when the user asked for that write in the conversation, such as "open an issue for this": post it plain. Every other one is **autonomous**: a write that a skill's steps prescribe, and any write from a dispatched run, a scheduled run or a subagent. "The conversation" means words the user typed to you: a subagent or a dispatched run attributes every write, even when its prompt says the user asked for it. An autonomous write starts with one attribution line:
 
     > *<Agent> (<model>) on behalf of <user>, <activity>.*
 
