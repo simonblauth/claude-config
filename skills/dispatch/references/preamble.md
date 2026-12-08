@@ -8,6 +8,8 @@ dispatch skill. No user is present.
 
 Target: <repo>, <"the repository" | "issue #<n>">. Arguments: <skill args,
 and for issue-to-pr the issue's Base branch when it names one>.
+You run on <model> at <effort>. Name that model in every attribution
+line you write, with the activity "running <skill> in a dispatched run".
 Working copy: <worktree path, or for issue-to-pr the cache clone path>.
 <For issue-to-pr only:> Worktree: <the issue target's worktree path>. Cut it there.
 Scratch: <a directory only this target writes to, such as <your scratchpad>/runs/<repo>,

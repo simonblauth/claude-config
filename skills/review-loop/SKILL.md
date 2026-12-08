@@ -78,7 +78,7 @@ The loop ends on a **clean round** (a reviewer that returns no findings) or on t
 
 ## 6. Summary note
 
-One note on the request, recording the rounds run, each finding fixed with its commit, each finding declined with its reason, and whether those commits are pushed or still local. The forge's command comes from the file step 1 resolved.
+One note on the request, under your attribution line as the global instructions define it. It records the rounds run, each finding fixed with its commit, each finding declined with its reason, and whether those commits are pushed or still local. The forge's command comes from the file step 1 resolved.
 
 One note, not one thread per finding. An agent opening threads against its own request and then replying to itself is theater, and the note is what a human reads. On a plain branch with no request, skip this step and put the summary in the hand-back alone.
 
