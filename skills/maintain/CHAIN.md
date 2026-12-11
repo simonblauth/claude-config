@@ -17,6 +17,10 @@ Read `SKILL.md` in the installed `dispatch` skill directory and follow it for `i
 
 As each run reports a pull request, decide it by [GATE.md](GATE.md). A merge can make the next issues ready: start them without waiting for the rest.
 
+**Stacking.** An escalated pull request does not hold the issues that depend on it. Most escalations end with the owner reading one thing and merging, such as a small change on a critical path. Run the dependent issues stacked: name the escalated pull request's head branch to dispatch as the issue's stack base, so the new pull request targets that branch. Two kinds take no stack: a pull request you sent back, and an escalated one where your recommendation to the owner is to decline it or to rework it substantially.
+
+A stack is worked from the bottom. When the owner merges the lower pull request, set the next one's base to the default branch with `gh pr edit <n> --base <default>`, send it back when it no longer merges cleanly, and decide it again from step 1 of the gate. When the owner changes or closes the lower one, tell the implementer of each pull request above it what changed.
+
 ## 3. Weigh the proposals
 
 Each run's report lists proposals: problems found outside its issue. Implementers are diligent to a fault. Most proposals are nits, and "the next step needs this" is the implementer's claim, not a fact.

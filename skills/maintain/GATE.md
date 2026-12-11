@@ -4,7 +4,7 @@ One pull request in, one verdict out: **merge**, **send back**, or **escalate**.
 
 ## 1. Is it the gate's
 
-Read it fresh: `gh pr view <n> -R <repo> --json title,body,isDraft,labels,files,additions,deletions,headRefOid,headRepositoryOwner,mergeable,statusCheckRollup,closingIssuesReferences,comments`.
+Read it fresh: `gh pr view <n> -R <repo> --json title,body,isDraft,labels,files,additions,deletions,baseRefName,headRefOid,headRepositoryOwner,mergeable,statusCheckRollup,closingIssuesReferences,comments`.
 
 The gate decides a pull request when all of these hold. Otherwise leave it untouched and name it in the report.
 
@@ -66,6 +66,7 @@ Write the verdict with one line for each of the three. A pull request sent back 
 
 Every comment starts with your attribution line, with the activity `running maintain`, and leads with the verdict. Write `@name` only to notify the owner on an escalation.
 
+- **Stacked.** A pull request whose base is not the default branch never merges, whatever the verdict. A merge verdict becomes a comment that says it is ready once the pull request below it lands.
 - **Merge.** Read `headRefOid` again; when it moved since step 1, go back to step 1. Then `gh pr merge <n> -R <repo>` with the merge method the repo's recent history uses. Never `--admin`, and never past a branch protection: a refused merge escalates. Confirm `state` is `MERGED`, comment what you checked, and, where the repo has checks on its default branch, wait for them in the background. A red default branch after your merge stops every further merge in that repo and escalates.
 - **Send back.** Comment: the verdict, the evidence the implementer can check, one ask, and that the fix arrives as new commits. When this session started the implementer, resume it with `SendMessage` and the same text. Otherwise the report names the pull request as waiting for a re-dispatch.
 - **Escalate.** Comment the question: the decision, the options with their cost, your recommendation, and any disagreement in the record you have seen. Add the label `ready-for-human`. With the user present, ask them with the question tool, several escalations in one round.
