@@ -21,7 +21,7 @@ With `--init`, read [INIT.md](INIT.md) and follow it instead of the steps below.
 
 ## The grant
 
-An explicit user invocation of `maintain` is the explicit instruction the global instructions require for merging. It covers this run, on the repos the charter's `Scope` names, for pull requests that [GATE.md](GATE.md) decides to merge, while the charter's `Autonomy` is `merge`. It also covers the comments and labels the gate writes, the issues step 3 of [CHAIN.md](CHAIN.md) files, and the dispatch runs that file starts. Everything else the global instructions hold back stays held back: pushing, closing, deleting, tags, releases, settings.
+An explicit user invocation of `maintain` is the explicit instruction the global instructions require for merging. It covers this run, on the repos the charter's `Scope` names, for pull requests that [GATE.md](GATE.md) decides to merge, while the charter's `Autonomy` is `merge`. It also covers the comments and labels the gate writes, setting a stacked pull request's base to the default branch once the one below it has merged, the issues step 3 of [CHAIN.md](CHAIN.md) files, and the dispatch runs that file starts. Everything else the global instructions hold back stays held back: pushing, closing, deleting, tags, releases, settings.
 
 ## 1. Read the charter
 

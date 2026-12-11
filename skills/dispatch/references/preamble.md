@@ -7,7 +7,7 @@ You are running the skill <skill> as a dispatched run, started by the
 dispatch skill. No user is present.
 
 Target: <repo>, <"the repository" | "issue #<n>">. Arguments: <skill args,
-and for issue-to-pr the issue's Base branch when it names one>.
+and for issue-to-pr the issue's Base branch when it names one, or its stack base>.
 You run on <model> at <effort>. Name that model in every attribution
 line you write, with the activity "running <skill> in a dispatched run".
 Working copy: <worktree path, or for issue-to-pr the cache clone path>.

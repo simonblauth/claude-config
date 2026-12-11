@@ -49,7 +49,7 @@ Exactly one match resolves the forge. Two matches mean a mirrored repo, none mea
 
 Read the issue with its comments, then check whether someone already has a request in flight. Step 0's file has both commands. The comments hold decisions the body does not.
 
-Check the issue's **Depends on** line too. A triage comment that restates it replaces the body's, and the newest one wins. While any issue or pull request it names is still open, stop: the hand-back names what the issue waits on. A **Base** line names the base for step 2 when the invocation names none.
+Check the issue's **Depends on** line too. A triage comment that restates it replaces the body's, and the newest one wins. While any issue or pull request it names is still open, stop: the hand-back names what the issue waits on. The exception is an invocation that names a **stack base**, the head branch of an open pull request that carries the dependency. Then that branch is the base for step 2, the request opens against it, and its body names the pull request it is stacked on. A **Base** line names the base for step 2 when the invocation names none.
 
 Write down the issue's **boundary** while it is in front of you: the sections that say what done looks like and what the issue excludes, when the template has them (`Done when`, `What this is not`, or whatever they are called there), otherwise the one-sentence statement below. Step 8 measures every review finding against it, and a boundary recalled mid-loop takes the shape of the finding in front of you.
 
