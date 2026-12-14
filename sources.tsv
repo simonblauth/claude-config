@@ -1,17 +1,17 @@
 # canonical	repo	path	ref	sha	content
-systematic-debugging	https://github.com/obra/superpowers.git	skills/systematic-debugging	main	22f0b463e7a5e579904dd6211a520321035526f7	0c8a24ab45376f6f
+systematic-debugging	https://github.com/obra/superpowers.git	skills/systematic-debugging	main	522986dabe61efd8bee711a6ffe30df679cf6195	7367e2614a0ab022
 tdd	https://github.com/obra/superpowers.git	skills/test-driven-development	main	8ca22dba9a94f28898bbce59f2537ff4d87c747d	8e8772822d25e4df
 verification-before-completion	https://github.com/obra/superpowers.git	skills/verification-before-completion	main	8ca22dba9a94f28898bbce59f2537ff4d87c747d	d8a53168f152b616
-writing-skills	https://github.com/obra/superpowers.git	skills/writing-skills	main	2ce8aa15d05bd57213e6f746f953aafb7ded7a8b	9ca4cdbef07abe83
-grilling	https://github.com/mattpocock/skills.git	skills/productivity/grilling	main	4ae2317ddb22b046e26455e4f9c9b3aaaf62212d	27f71f106a706269
+writing-skills	https://github.com/obra/superpowers.git	skills/writing-skills	main	522986dabe61efd8bee711a6ffe30df679cf6195	d1d81ffd3e0f4299
+grilling	https://github.com/mattpocock/skills.git	skills/productivity/grilling	main	665a2d04a818b88e57e5f535f958794134857c25	b97636c197d5c756
 grill-me	https://github.com/mattpocock/skills.git	skills/productivity/grill-me	main	f3fc5632f401156837ee3872f14fe33ccf1024ea	14c292fe16c0aed8
 writing-for-agents	https://github.com/mattpocock/skills.git	skills/productivity/writing-for-agents	main	f3fc5632f401156837ee3872f14fe33ccf1024ea	dc53f07d1f662137
 wait-what	https://github.com/mattpocock/skills.git	skills/productivity/wait-what	main	f3fc5632f401156837ee3872f14fe33ccf1024ea	7eb4f8dd850b6870
-handoff	https://github.com/mattpocock/skills.git	skills/productivity/handoff	main	f3fc5632f401156837ee3872f14fe33ccf1024ea	77c2607c751b7c52
-improve-codebase-architecture	https://github.com/mattpocock/skills.git	skills/engineering/improve-codebase-architecture	main	5da0a4333732cf4228a9a8cdb3559d0032ae96ef	1e7601a0182ba3c0
+handoff	https://github.com/mattpocock/skills.git	skills/productivity/handoff	main	665a2d04a818b88e57e5f535f958794134857c25	c1411f89bcc5e9dc
+improve-codebase-architecture	https://github.com/mattpocock/skills.git	skills/engineering/improve-codebase-architecture	main	665a2d04a818b88e57e5f535f958794134857c25	00c852e8b40ce9a6
 unslop	https://github.com/michael-denyer/pstack-claude.git	plugins/pstack/skills/unslop	main	d97205a054a1e70e00350dba990b8f070ecc44d3	6984137e8e22bbb2
 technical-writing	https://github.com/michael-denyer/pstack-claude.git	plugins/pstack/skills/technical-writing	main	d97205a054a1e70e00350dba990b8f070ecc44d3	be53fec02aafa5c6
-reflect	https://github.com/michael-denyer/pstack-claude.git	plugins/pstack/skills/reflect	main	51e1a458782fabcf84b437286a4f44ce758d254e	c259d95e41c5288b
+reflect	https://github.com/michael-denyer/pstack-claude.git	plugins/pstack/skills/reflect	main	843f044e93e711ab78a4dbbf617570ca0873f676	61604f6863913e01
 codebase-design	https://github.com/mattpocock/skills.git	skills/engineering/codebase-design	main	4ae2317ddb22b046e26455e4f9c9b3aaaf62212d	61f4936a45f334e8
 domain-modeling	https://github.com/mattpocock/skills.git	skills/engineering/domain-modeling	main	5da0a4333732cf4228a9a8cdb3559d0032ae96ef	fd1f1e289ba7222e
 grill-with-docs	https://github.com/mattpocock/skills.git	skills/engineering/grill-with-docs	main	f3fc5632f401156837ee3872f14fe33ccf1024ea	2dff19547f0f7200
