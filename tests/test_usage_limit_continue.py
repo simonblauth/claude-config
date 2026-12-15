@@ -11,6 +11,7 @@ from unittest import mock
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "usage_limit_continue.py"
 spec = importlib.util.spec_from_file_location("usage_limit_continue", HOOK)
+assert spec is not None and spec.loader is not None, HOOK
 hook = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hook)
 

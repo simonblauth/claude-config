@@ -7,6 +7,7 @@ import unittest
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "heredoc_guard.py"
 spec = importlib.util.spec_from_file_location("heredoc_guard", HOOK)
+assert spec is not None and spec.loader is not None, HOOK
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 

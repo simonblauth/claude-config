@@ -113,7 +113,9 @@ multi_agent = false
 
     def test_install_without_uv_fails_clearly(self):
         # git's own directory, not a symlink: Windows grants symlinks only to admins
-        git_dir = Path(shutil.which('git')).parent
+        git = shutil.which('git')
+        assert git is not None, 'git is not on PATH'
+        git_dir = Path(git).parent
         self.assertIsNone(shutil.which('uv', path=str(git_dir)))
         with patch.dict(os.environ, {'PATH': str(git_dir)}):
             os.environ.pop('UV', None)
