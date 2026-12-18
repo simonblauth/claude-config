@@ -25,6 +25,8 @@ RAW = '-H Accept: application/vnd.github.raw'
 COMMENTS = 'api repos/{}/issues/{}/comments?per_page=100 --paginate --slurp'
 INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --paginate --slurp'
 REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
+COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
+           '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
 PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
@@ -300,15 +302,15 @@ class ObserveTests(unittest.TestCase):
         self.repo('acme/units')
         self.run_script('record', '--audit', 'improve', 'acme/parser', 'h0')
         self.run_script('record', '--audit', 'improve', 'acme/units', 'h1')
-        compare = 'api repos/acme/parser/compare/h0...h1?per_page=100 --paginate --jq [.files[] | .additions + .deletions] | add // 0'
+        compare = COMPARE.format('acme/parser', 'h0', 'h1')
 
-        self.table[compare] = '40\n'
+        self.table[compare] = {'lines': 40, 'files': 3}
         _, repos = self.observe()
         self.assertFalse(repos['acme/parser']['audits']['improve']['due'])
         self.assertEqual(repos['acme/units']['audits']['improve']['lines'], 0)
         self.assertTrue(repos['acme/parser']['quiet'])
 
-        self.table[compare] = '60\n300\n40\n'  # one sum per page of changed files
+        self.table[compare] = {'lines': 400, 'files': 12}
         _, repos = self.observe()
         audit = repos['acme/parser']['audits']['improve']
         self.assertTrue(audit['due'])
@@ -320,6 +322,18 @@ class ObserveTests(unittest.TestCase):
         _, repos = self.observe()
         self.assertFalse(repos['acme/parser']['audits']['improve']['due'])
         self.assertIn('2 audit issues', repos['acme/parser']['audits']['improve']['reason'])
+
+    def test_a_comparison_at_the_file_cap_counts_as_enough_churn(self):
+        self.config('charters = ["acme/maintaining"]\nimprove_days = 0')
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h0')
+        self.table[COMPARE.format('acme/parser', 'h0', 'h1')] = {'lines': 600, 'files': 300}
+        _, repos = self.observe()
+        audit = repos['acme/parser']['audits']['improve']
+        self.assertTrue(audit['due'])
+        self.assertIn('300 files', audit['reason'])
+        self.assertEqual(audit['scope'], 'changes')
 
     def test_a_lost_audit_commit_makes_a_full_audit_due(self):
         self.repo('acme/parser')

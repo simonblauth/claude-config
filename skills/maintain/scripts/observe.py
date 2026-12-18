@@ -198,21 +198,24 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
     if last is None:
         status = {'due': True, 'reason': 'never audited', 'scope': 'full'}
     else:
-        lines = 0
+        churn = {'lines': 0, 'files': 0}
         if last['sha'] != head:
-            # The changed files come in pages, and `--jq` prints one sum per page.
-            sums = gh('api', f'repos/{repo}/compare/{last["sha"]}...{head}?per_page=100', '--paginate',
-                      '--jq', '[.files[] | .additions + .deletions] | add // 0')
-            lines = None if sums is None else sum(int(part) for part in sums.split())
+            # `per_page` sizes the commit list, which this read does not need. The files are all on page one.
+            churn = gh_json('api', f'repos/{repo}/compare/{last["sha"]}...{head}?per_page=1', '--jq',
+                            '{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}')
         days = days_since(last['date'], now)
+        lines = churn and churn['lines']
         status = {'since': last['sha'], 'lines': lines, 'days': days, 'scope': 'changes'}
-        if lines is None:
+        if churn is None:
             # Nothing can be compared against a commit the repo no longer has, so the audit starts over.
             status.update(due=True, reason='the last audited commit is gone from the repo', scope='full')
-        elif lines < config[f'{kind}_lines']:
-            status.update(due=False, reason=f'{lines} changed lines, below {config[f"{kind}_lines"]}')
         elif days < config[f'{kind}_days']:
             status.update(due=False, reason=f'last audit {days} days ago, under {config[f"{kind}_days"]}')
+        elif churn['files'] >= COMPARE_FILE_CAP:
+            # The line count stops at the cap, so it is a lower bound: this much change is enough.
+            status.update(due=True, reason=f'at least {COMPARE_FILE_CAP} files changed in {days} days')
+        elif lines < config[f'{kind}_lines']:
+            status.update(due=False, reason=f'{lines} changed lines, below {config[f"{kind}_lines"]}')
         else:
             status.update(due=True, reason=f'{lines} changed lines in {days} days')
     if status['due'] and improve_backlog >= config['audit_backlog']:
