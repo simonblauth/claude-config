@@ -104,16 +104,24 @@ def parse_charter(text, repo):
     """The parts of a charter this script acts on. The maintainer agent reads the rest itself."""
     scope = section(text, 'Scope')
     # A repo line is a bullet that holds a repo and nothing else, so a bullet about merge order does not count.
-    repos = list(dict.fromkeys(re.findall(rf'^\s*[-*]\s*`?({REPO})`?\s*$', scope, re.M)))
+    repos = {}
+    for repo_line in re.findall(rf'^\s*[-*]\s*`?({REPO})`?\s*$', scope, re.M):
+        repos.setdefault(same(repo_line), repo_line)
     autonomy = section(text, 'Autonomy')
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
         'owner': login(field(scope, 'Owner') or ''),
         'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
-        'repos': repos or [repo],
+        'repos': list(repos.values()) or [repo],
         'autonomy': default.group(1) if default else 'shadow',
-        'autonomy_by_repo': dict(re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M)),
+        'autonomy_by_repo': {same(name): level for name, level in
+                             re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M)},
     }
+
+
+def same(repo):
+    """The key one repo has however its name is cased: GitHub answers for every casing."""
+    return repo.lower()
 
 
 def login(text):
@@ -191,10 +199,10 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
 
     Whether the repo is settled enough to start one is the wake's check, made when the audit would start.
     """
-    last = state['audits'].setdefault(repo, {}).get(kind)
+    last = state['audits'].setdefault(same(repo), {}).get(kind)
     if last is None and kind == 'architecture':
         # Architecture review counts churn from the first wake that saw the repo, not from its first commit.
-        last = state['audits'][repo][kind] = {'sha': head, 'date': now.isoformat(), 'baseline': True}
+        last = state['audits'][same(repo)][kind] = {'sha': head, 'date': now.isoformat(), 'baseline': True}
     if last is None:
         status = {'due': True, 'reason': 'never audited', 'scope': 'full'}
     else:
@@ -285,8 +293,8 @@ def observe_repo(repo, charter, source, state, config, now):
                 or any(audit['due'] for audit in audits.values()))
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
-        'autonomy': charter['autonomy_by_repo'].get(repo, charter['autonomy']),
-        'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(repo),
+        'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
+        'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,
     }
 
@@ -301,18 +309,18 @@ def observe(config, state, now):
         if text is None:
             errors.append({'charter': charter_repo, 'error': 'no MAINTAINING.md on the default branch'})
             continue
-        charters[charter_repo] = parse_charter(text, charter_repo)
-    for source, charter in charters.items():
+        charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
+    for source, charter in charters.values():
         for repo in charter['repos']:
-            if repo != source and repo in charters:
+            if same(repo) != same(source) and same(repo) in charters:
                 continue  # The config names the repo's own charter, and that one replaces a shared charter.
-            if repo in covered:
-                errors.append({'charter': source, 'error': f'{repo} is already covered by {covered[repo][1]}'})
+            if same(repo) in covered:
+                errors.append({'charter': source, 'error': f'{repo} is already covered by {covered[same(repo)][2]}'})
                 continue
-            covered[repo] = (charter, source)
+            covered[same(repo)] = (repo, charter, source)
     repos = []
-    for repo, (charter, source) in covered.items():
-        if repo != source:
+    for repo, charter, source in covered.values():
+        if same(repo) != same(source):
             own = fetch_charter(repo)
             if own is not None:
                 # A repo's own charter replaces the fleet charter for that repo.
@@ -358,12 +366,12 @@ def main(argv=None):
         return 0 if allowed else 1
     if args.command == 'record':
         for repo in args.served or []:
-            state['served'][repo] = now.isoformat(timespec='seconds')
+            state['served'][same(repo)] = now.isoformat(timespec='seconds')
         if args.audit:
             kind, repo, sha = args.audit
             if kind not in ('improve', 'architecture'):
                 parser.error(f'unknown audit kind {kind}')
-            state['audits'].setdefault(repo, {})[kind] = {'sha': sha, 'date': now.isoformat(timespec='seconds')}
+            state['audits'].setdefault(same(repo), {})[kind] = {'sha': sha, 'date': now.isoformat(timespec='seconds')}
         save_state(state)
         return 0
     if not config['charters']:

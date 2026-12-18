@@ -168,6 +168,24 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual(result['errors'], [])
         self.assertEqual(set(repos), {'acme/parser', 'acme/units'})
 
+    def test_a_repo_is_one_repo_however_its_name_is_cased(self):
+        self.config('charters = ["acme/maintaining", "Acme/Other", "ACME/Parser"]')
+        self.answer('acme/maintaining', FLEET.replace('- acme/units\n', '- acme/units\n- Acme/Units\n')
+                    .replace('- acme/units: shadow', '- ACME/units: shadow'))
+        self.answer('Acme/Other', '## Scope\nOwner: ada\n- Acme/Units\n\n## Autonomy\nmerge\n')
+        self.answer('ACME/Parser', '## Scope\nOwner: grace\n\n## Autonomy\nshadow\n')
+        self.repo('ACME/Parser')
+        self.repo('acme/units')
+        self.run_script('record', '--served', 'Acme/Units')
+        self.run_script('record', '--audit', 'improve', 'ACME/UNITS', 'h1')
+        result, repos = self.observe()
+        self.assertEqual(set(repos), {'ACME/Parser', 'acme/units'})
+        self.assertEqual(repos['ACME/Parser']['owner'], 'grace')
+        self.assertEqual(repos['acme/units']['autonomy'], 'shadow')
+        self.assertIsNotNone(repos['acme/units']['last_served'])
+        self.assertFalse(repos['acme/units']['audits']['improve']['due'])
+        self.assertEqual([error['charter'] for error in result['errors']], ['Acme/Other'])
+
     def test_owner_and_requesters_ignore_backticks_and_letter_case(self):
         people = [issue(1, login='ada', association='NONE'), issue(2, login='Bob', association='NONE'),
                   issue(3, login='cy', association='CONTRIBUTOR')]
