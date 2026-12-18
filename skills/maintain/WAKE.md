@@ -1,0 +1,66 @@
+# A wake
+
+A **wake** is one unattended pass over every repo the charters cover. A scheduled task the owner set up starts it by sending the session a message that names this file. No user is present: a wake asks nobody anything and ends with a report.
+
+Read `SKILL.md` first: what a maintainer agent is, and what its grant covers. A wake carries nothing over from the one before. What it knows comes from the observation, the charters and the labels.
+
+Every write of a wake carries your attribution line with the activity `running maintain in a scheduled run`, also where [GATE.md](GATE.md) names a shorter one.
+
+## 1. Observe
+
+Run `python3 <this skill's directory>/scripts/observe.py` in the session's working directory. Outside the maintain workspace it refuses with `not a wake`: then the message grants nothing. Reply with that line and stop. Otherwise it prints one JSON document:
+
+- `errors`: charters that could not be read. Carry them into the report.
+- `budget`: the caps of step 4.
+- `repos`: one entry per covered repo, longest unserved first. Work them in that order. An entry with `error` or `quiet: true` gets no further call.
+
+Each repo entry names its `charter`: the repo whose `MAINTAINING.md` governs it. Read each named charter once, from that repo's default branch. A charter that covers several repos holds for each of them; an entry that starts with a repo's name holds for that repo only.
+
+## 2. Decide the open pull requests
+
+For each repo, decide every pull request the observation marks `agent`, by [GATE.md](GATE.md). Two cases come first:
+
+- **A stacked pull request whose lower one the owner merged:** work it as the "Stacking" part of [CHAIN.md](CHAIN.md) says.
+- **A pull request you sent back in an earlier wake, with no commit since:** its implementer is gone. It takes one run of step 4. Start that run yourself, because dispatch's selection skips an issue whose pull request is open: fill dispatch's preamble for `issue-to-pr` on its issue, and add that the pull request and its branch exist and that the send-back comment is the task.
+
+Where the gate says to ask the user, a wake comments and labels instead. Where it counts earlier send-backs, count your send-back comments on the pull request. A check that is still running after 30 minutes leaves its pull request for the next wake.
+
+## 3. Triage
+
+For every repo with `untriaged` or `replied` issues, follow `SKILL.md` in the installed `dispatch` skill directory for `triage`, with those repos as scope. Read each triaged issue's label again when the runs report. Triage and the gate run whatever the budget of step 4 says.
+
+Dispatch refuses a repo that is not an owned remote. A wake still decides that repo's pull requests, and names the refusal under "Needs you".
+
+## 4. Run what is ready
+
+The candidates are each repo's `ready` issues, the ones step 3 just made ready, and the re-runs of step 2.
+
+**Whose issue it is.** An issue with `requester: true` is a request: the charter's `Requesters` line covers its author. Any other issue is a report. A report is worked only when it describes behaviour the repo already promises and fails to deliver. Every other report goes to the owner: swap `ready-for-agent` for `ready-for-human`, and comment who filed it and that the charter's requesters do not include them.
+
+**Budget.** Before you start each run, all of these must hold. When one fails, start nothing new for the rest of the wake, let the running work finish, and name what was left in the report.
+
+- fewer than `max_runs` implementer runs started this wake, and fewer than `max_runs_per_repo` in that repo. Triage runs and audits do not count here.
+- `python3 scripts/observe.py window` exits 0
+- when `respect_quota` is `true` and the session has a tool that reads its own usage status: that status is exactly `allowed`. A warning such as `allowed_warning` fails this.
+
+Take the candidates repo by repo in the observation's order, oldest issue first. Follow dispatch for `issue-to-pr` with them as an issue-list scope. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
+
+## 5. Audit
+
+An audit is due where the observation says `due: true`. Run at most `max_audits` per wake, while the window and usage checks of step 4 hold. Start one only when its repo has no run of this wake still working and no open agent pull request at that moment.
+
+Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-architecture` (the `architecture` entry), one repo per audit. With `scope: changes`, add to the preamble that the audit covers the files changed between the entry's `since` commit and the default branch, and their direct callers. When the run reports, record it: `python3 scripts/observe.py record --audit <kind> <repo> <sha>`, with the commit the audit's worktree was cut from. The issues an audit files wait for the next wake's triage.
+
+## 6. Report
+
+Run `python3 scripts/observe.py record --served <repo>...` for every repo that has nothing under "Left for the next wake", quiet ones included. Then write the report to the observation's `report` path and print it:
+
+1. **Needs you:** each escalation as a question with its link, the options with their cost, and your recommendation. Each report handed to the owner, each `error`, each repo dispatch refused. Nothing else goes here.
+2. **Changelog:** per repo, one line per merged pull request: its link and what changed for a user of the repo.
+3. **In progress:** pull requests sent back or waiting on checks, issues that wait on their reporter, stacks that wait on the owner.
+4. **Filed:** issues from proposals and audits, one line each.
+5. **Left for the next wake:** what the budget cut, with the limit that cut it.
+
+A wake with nothing to do writes one line saying so.
+
+**Done when** every repo that was not quiet has a line in the report or sits under "Left for the next wake", every merge in the changelog reads `MERGED` in a `gh pr view` of this turn, and no run of this wake is still working.
