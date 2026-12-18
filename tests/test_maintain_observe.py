@@ -299,17 +299,33 @@ class ObserveTests(unittest.TestCase):
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
+        self.assertTrue(repos['acme/parser']['release_due'])
         self.assertFalse(repos['acme/parser']['quiet'])
+        self.assertFalse(repos['acme/units']['release_due'])
+        # The release takes a wake of its own: with other work in the repo it is not due yet.
+        for label in ('ready-for-agent', 'agent:claimed', 'needs-triage'):
+            with self.subTest(label=label):
+                self.repo('acme/parser', issues=[issue(20, labels=[label])])
+                self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+                _, repos = self.observe()
+                self.assertFalse(repos['acme/parser']['release_due'])
+                self.assertFalse(repos['acme/parser']['quiet'])
         # An open pull request that waits holds the release back, so the repo has nothing a wake can do.
         self.repo('acme/parser', prs=[pull(11, labels=['ready-for-human'])])
         self.nothing_written('acme/parser', 11)
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
+        self.assertFalse(repos['acme/parser']['release_due'])
         self.assertTrue(repos['acme/parser']['quiet'])
         self.repo('acme/parser', prs=[pull(12, draft=True)])
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
-        self.assertFalse(self.observe()[1]['acme/parser']['quiet'])
+        self.assertTrue(self.observe()[1]['acme/parser']['release_due'])
+        # A due audit comes first: what it files may belong in the release.
+        self.config('charters = ["acme/maintaining"]\nimprove_lines = 100\nimprove_days = 0')
+        self.table[f'api repos/acme/parser/commits/main --jq .sha'] = 'h2\n'
+        self.table[COMPARE.format('acme/parser', 'h1', 'h2')] = {'lines': 100000, 'files': 5}
+        self.assertFalse(self.observe()[1]['acme/parser']['release_due'])
         self.assertEqual(repos['acme/units']['unreleased'], [])
         self.assertTrue(repos['acme/units']['quiet'])
 

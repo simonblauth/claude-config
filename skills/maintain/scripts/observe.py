@@ -409,15 +409,17 @@ def observe_repo(repo, charter, source, state, config, now):
     agent_prs = [pr for pr in prs if pr['agent'] and (pr['next'] not in WAITS or pr['below_gone'] and not pr['parked'])]
     audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
-    # Merged work that waits for its release is work: without it a later wake would pass the repo by.
-    # A wake asks for the release only once no pull request of the agent is open, so until then it is none.
-    waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
-    release_due = waits_for_release and not any(pr['agent'] and not pr['parked'] for pr in prs)
-    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready'] or release_due
+    # A claimed issue is work too: its run may have died, and only a wake that looks can tell.
+    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready'] or issues['claimed']
                 or any(audit['due'] for audit in audits.values()))
+    # A release takes a wake of its own, decided here: nothing else of the agent's is in flight, so nothing
+    # merges between this list and the release. Without it a later wake would pass the repo by.
+    waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
+    release_due = bool(waits_for_release) and not work and not any(pr['agent'] and not pr['parked'] for pr in prs)
+    work = work or release_due
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
-        'releases': charter['releases'], 'unreleased': waits_for_release,
+        'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,

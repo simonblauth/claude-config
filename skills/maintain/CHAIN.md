@@ -17,7 +17,7 @@ Read `SKILL.md` in the installed `dispatch` skill directory and follow it for `i
 
 As each run reports a pull request, decide it by [GATE.md](GATE.md). A merge can make the next issues ready: start them without waiting for the rest.
 
-**Batched releases.** Where the charter says `Releases: batched`, only a release pull request changes the version. Add to dispatch's preamble that the pull request carries no version bump, whatever the repo's own instructions say about one. The gate sends back a pull request that bumps it anyway. An issue that asks for the release itself is the one exception: its preamble asks for the bump, and the gate escalates its pull request.
+**Batched releases.** Where the charter says `Releases: batched`, only a release pull request changes the version. Add to dispatch's preamble that the pull request carries no version bump, whatever the repo's own instructions say about one. This replaces dispatch's rule that a repo's last target carries the bump: tell no target to carry it. The gate sends back a pull request that bumps it anyway. An issue that asks for the release itself is the one exception: its preamble asks for the bump, and the gate escalates its pull request.
 
 **Stacking.** An escalated pull request does not hold the issues that depend on it. Most escalations end with the owner reading one thing and merging, such as a small change on a critical path. Run the dependent issues stacked: name the escalated pull request's head branch to dispatch as the issue's stack base, so the new pull request targets that branch. Two kinds take no stack: a pull request you sent back, and an escalated one where your recommendation to the owner is to decline it or to rework it substantially.
 
