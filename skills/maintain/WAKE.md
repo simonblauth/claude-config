@@ -36,7 +36,7 @@ Dispatch refuses a repo that is not an owned remote. A wake still decides that r
 
 ## 4. Run what is ready
 
-The candidates are each repo's `ready` issues, the ones step 3 just made ready, and the re-runs of step 2.
+The candidates are each repo's `ready` issues and the ones step 3 just made ready. The re-runs of step 2 run here too: each counts as a run under the budget below, and you start it yourself as step 2 says.
 
 **Whose issue it is.** An issue with `requester: true` is a request: the charter's `Requesters` line covers its author. Any other issue is a report. A report is worked only when it describes behaviour the repo already promises and fails to deliver. Every other report goes to the owner: swap `ready-for-agent` for `ready-for-human`, and comment who filed it and that the charter's requesters do not include them.
 
@@ -46,7 +46,7 @@ The candidates are each repo's `ready` issues, the ones step 3 just made ready, 
 - `observe window` exits 0
 - when `respect_quota` is `true` and the session has a tool that reads its own usage status: that status is exactly `allowed`. A warning such as `allowed_warning` fails this.
 
-Take the candidates repo by repo in the observation's order, oldest issue first. Follow dispatch for `issue-to-pr` with them as an issue-list scope. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
+Take the candidates repo by repo in the observation's order, oldest issue first. Follow dispatch for `issue-to-pr` with the candidate issues as an issue-list scope. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
 
 ## 5. Audit
 
