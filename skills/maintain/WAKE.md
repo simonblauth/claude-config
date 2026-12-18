@@ -23,13 +23,14 @@ For each repo, take every pull request the observation marks `agent` by its `nex
 | `next` | What you do |
 |---|---|
 | `gate` | Decide it by [GATE.md](GATE.md). |
-| `wait-owner` | It waits on the owner: it carries your question unanswered, or the pull request below it was closed and your comment already says so. Write nothing on it. It goes under "Needs you" with a link to the comment it already has. |
+| `wait-owner` | It waits on the owner: it carries your question unanswered, or it sits on a closed pull request's branch and your comment already says so. Write nothing on it. It goes under "Needs you" with a link to the comment it already has. |
 | `answered` | The owner answered your question, in a comment or a review. Read the answer and act on it as the owner's decision, quoting it in your comment, and remove `ready-for-human`. An answer that leaves the question open is asked again once. When the answer keeps the pull request open as it is, record `settled`. |
 | `parked` | It is a draft or carries `hold`. Write nothing on it. |
 | `settled` | The owner decided to keep it open as it is, and no commit came since. Write nothing on it. |
 | `wait-below` | It is stacked, carries your verdict, and the pull request below it is still open. Write nothing on it. It goes under "In progress". |
-| `unstack` | The pull request it was stacked on is no longer open. When that one merged, work this one as the "Stacking" part of [CHAIN.md](CHAIN.md) says. When it was closed without a merge, escalate. |
 | `rerun` | You sent it back and no commit came: its implementer is gone. It takes one run of step 4. Start that run yourself, because dispatch's selection skips an issue whose pull request is open: fill dispatch's preamble for `issue-to-pr` on its issue, and add that the pull request and its branch exist and that the send-back comment is the task. |
+
+**A pull request with `below_gone: true`** was stacked on one that is no longer open. Deal with that first, whatever its `next`, unless it is `parked`. When the lower one merged, do what the "Stacking" part of [CHAIN.md](CHAIN.md) says for a merged lower pull request. When it was closed without a merge, escalate, and that is this pull request's verdict. Then run `observe record --unstacked <repo> <number>`, and go on with its `next`.
 
 **Record each verdict that leaves a pull request open**, right after the gate's comment, in this step and in step 4: `observe record --verdict <repo> <number> <kind>`, where the kind is `sent-back`, `escalated`, `ready` for a merge verdict on a pull request that cannot merge yet, or `settled` as the `answered` row says. The record is the next wake's memory: without it that wake gates the pull request again.
 
