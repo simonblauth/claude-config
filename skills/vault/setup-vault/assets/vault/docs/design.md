@@ -48,6 +48,10 @@ Nearly all of the work runs through Claude sessions and still needs the user, so
 
 The vault's clones run on machines with different connectors, and a tool the user dropped long ago can still send notification mails. A list of excluded inputs would name tools that most machines never see. So each machine lists the inputs it wants in its own config file, outside the vault, and the brief and the wrap read only those. Notification mails ask nothing of the user, so only a thread that a person wrote can wait on the user.
 
+## Why maintainer agents write their own notes
+
+A maintainer agent merges and files work in many repos while nobody watches. The vault is where that work gets read: one note per charter holds what needs a decision and a log of what changed. The agent writes the note itself, at the end of each wake, because the note records what the agent did and nothing else can vouch for it. The line shapes are fixed so the dashboard can count merges and show the changelog without reading prose.
+
 ## Why the dashboard is a snapshot
 
 The dashboard is a private claude.ai artifact. It shows today's brief, the week, a project board, and the open tasks, which a phone or a browser can open without a Claude session. No connector reaches the vault, so the `dashboard` skill exports the vault as JSON files and uploads them after each brief and wrap. Between refreshes the dashboard shows the last upload. The files hold vault content, so the dashboard stays private. Between the week wrap and the next brief there is no daily note, so the Today view shows the next actions, due tasks, and waiting tasks from the projects instead.

@@ -38,6 +38,26 @@ class TemplateTests(unittest.TestCase):
         result = self.run_check()
         self.assertEqual((result.returncode, result.stdout), (0, ''))
 
+    def test_example_maintainer_note_passes_the_checker_and_exports_every_line(self):
+        rules = (self.vault / 'CLAUDE.md').read_text()
+        example = re.search(r'```markdown\n(---\ntype: maintainer\n.*?)```', rules, re.S).group(1)
+        (self.vault / 'maintainers').mkdir()
+        (self.vault / 'maintainers' / 'acme-fleet.md').write_text(example)
+        self.assertEqual(self.run_check().stdout, '')
+
+        out = self.vault.parent / 'out'
+        subprocess.run(['uv', 'run', '--quiet', '--script', EXPORT, self.vault, out], check=True, capture_output=True)
+        rows = json.loads((out / 'vault-maintainers.json').read_text())
+        self.assertEqual([r['section'] for r in rows], ['summary', 'needs', 'repo', 'repo', 'log', 'log', 'log', 'log', 'log'])
+        self.assertEqual([r['kind'] for r in rows if r['section'] == 'log'],
+                         ['merged', 'sent-back', 'escalated', 'filed', 'audited'])
+        self.assertEqual(rows[0]['last_wake'], '2026-01-06 01:10')
+        self.assertEqual((rows[1]['ref'], rows[1]['url']), ('acme/io#9', 'https://github.com/acme/io/pull/9'))
+        self.assertEqual((rows[2]['ref'], rows[2]['url'], rows[2]['text']),
+                         ('acme/io', '', 'merge, 1 open pull request, 2 ready issues, audited 2026-01-02'))
+        self.assertEqual((rows[-1]['ref'], rows[-1]['date'], rows[-1]['text']), ('acme/parser', '2026-01-06', '3 issues filed'))
+        self.assertEqual(rows[4]['text'], 'the tokenizer keeps trailing commas')
+
     def test_example_daily_note_exports_every_section(self):
         rules = (self.vault / 'CLAUDE.md').read_text()
         daily = re.search(r'```markdown\n(# (\d{4}-\d{2}-\d{2})\n.*?)```', rules, re.S)

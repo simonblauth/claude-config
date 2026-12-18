@@ -100,3 +100,11 @@ types:
     dir: orgs
     fields: []
     sections: []
+
+  maintainer:
+    dir: maintainers
+    fields: [status, charter]
+    optional: [last_wake]
+    enums:
+      status: [active, paused]
+    sections: [Needs you, Repos, Log]

@@ -100,6 +100,44 @@ The end-of-week wrap rolls the daily notes into `journal/YYYY-Www.md` (ISO week)
 
 `inbox.md` holds captures with no clear home. The wrap files or drops each one.
 
+### Maintainer notes
+
+A maintainer agent keeps one note per charter it works from, `maintainers/<slug>.md`. `charter` names the repo that holds the charter, and `last_wake` is the local time of the agent's last wake, as a quoted string. Each wake rewrites `## Needs you` and `## Repos`, appends to `## Log`, and commits as `auto: maintainer wake <date>`. The note is the record of what the wake did, so it takes no line under `## Claude did`.
+
+The dashboard reads these line shapes and drops any other line without an error:
+
+```markdown
+---
+type: maintainer
+title: Acme fleet
+created: 2026-01-05
+updated: 2026-01-06
+status: active
+charter: acme/maintaining
+last_wake: "2026-01-06 01:10"
+---
+## Needs you
+
+- [acme/io#9](https://github.com/acme/io/pull/9): Merge the change to the token path? Recommended: yes.
+
+## Repos
+
+- acme/io: merge, 1 open pull request, 2 ready issues, audited 2026-01-02
+- acme/parser: shadow, quiet
+
+## Log
+
+- 2026-01-06 merged [acme/parser#41](https://github.com/acme/parser/pull/41): the tokenizer keeps trailing commas
+- 2026-01-06 sent-back [acme/io#5](https://github.com/acme/io/pull/5): the retry test is missing
+- 2026-01-06 escalated [acme/io#9](https://github.com/acme/io/pull/9): touches the token path
+- 2026-01-06 filed [acme/io#12](https://github.com/acme/io/issues/12): the reader leaks a file handle
+- 2026-01-06 audited acme/parser: 3 issues filed
+```
+
+- A `Needs you` line is a link, `: `, and the question. A wake that needs nothing leaves the section empty.
+- A `Repos` line is the repo, `: `, and its state in words.
+- A `Log` line is the date, one kind of `merged`, `sent-back`, `escalated`, `filed` or `audited`, a link or a repo, `: `, and what happened. A `merged` line says what changed for a user of the repo: together they are the changelog.
+
 ## Inputs
 
 The brief and the wrap read the outside inputs this machine lists in `~/.config/claude-config/config.toml` (`$XDG_CONFIG_HOME/claude-config/config.toml` when that is set), and only those. Each vault clone lists its own, so the file stays outside the vault:

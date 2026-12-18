@@ -85,6 +85,8 @@
 .vd-failed { display: flex; align-items: center; justify-content: center; gap: var(--cds-gap-xs); min-height: 8rem; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 .vd-failed::before { content: ""; width: .375rem; height: .375rem; border-radius: 50%; background: var(--color-bad); }
 .vd-loading { min-height: 16rem; }
+.vd a { color: inherit; text-underline-offset: 2px; }
+.vd-fold > summary { cursor: pointer; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .vd [data-dash-source-state=refreshing] { opacity: .5; transition: opacity var(--cds-dur-slow); }
 .vd [data-dash-source-state=empty] { color: transparent; }
 </style>
@@ -109,6 +111,7 @@
     <button class="vd-tab" role="tab" id="tab-week" data-tab="week" aria-selected="false">Week</button>
     <button class="vd-tab" role="tab" id="tab-projects" data-tab="projects" aria-selected="false">Projects</button>
     <button class="vd-tab" role="tab" id="tab-tasks" data-tab="tasks" aria-selected="false">Tasks</button>
+    <button class="vd-tab" role="tab" id="tab-maintainers" data-tab="maintainers" aria-selected="false">Maintainers</button>
   </nav>
 
   <section class="vd-panel" id="today" role="tabpanel" aria-labelledby="tab-today">
@@ -176,6 +179,10 @@
       </div>
     </div>
   </section>
+
+  <section class="vd-panel" id="maintainers" role="tabpanel" aria-labelledby="tab-maintainers" hidden>
+    <div class="vd-cols" id="maintainer-body" data-source="maintainers"></div>
+  </section>
 </div>
 
 <script>
@@ -214,7 +221,8 @@ dash.calc('by_day', {
 });
 
 const DATASETS = ['projects', 'tasks', 'log', 'days'];
-const TABS = ['today', 'week', 'projects', 'tasks'];
+const TABS = ['today', 'week', 'projects', 'tasks', 'maintainers'];
+const STALE_WAKE_HOURS = 36;
 const FOCI = [['now', 'Now', 'Moves this week or next'], ['next', 'Next', 'Up after the current focus'], ['later', 'Later', 'Parked or not started']];
 const STATUS_ORDER = ['active', 'waiting', 'paused', 'idea', 'done', 'dropped'];
 const SECTION_TITLES = { meeting: 'Meetings', decision: 'Decisions', capture: 'Captures', claude_did: 'Claude did', done: 'Done', moves: 'Moves to tomorrow' };
@@ -767,9 +775,101 @@ function drawTasks(D) {
   }));
 }
 
+/* ---------- maintainers ---------- */
+function refLink(row) {
+  if (!row.url) return el('span', 'vd-num', row.ref);
+  const a = el('a', 'vd-num', row.ref);
+  a.href = row.url;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  return a;
+}
+
+function maintainerItem(row) {
+  const li = el('li', 'vd-item is-small');
+  const meta = el('div', 'vd-meta');
+  if (row.date) meta.append(el('span', null, prettyDay(row.date)));
+  if (row.kind && row.kind !== 'merged') {
+    const pill = el('span', 'vd-pill', row.kind);
+    if (row.kind === 'escalated') pill.dataset.tone = 'waiting';
+    meta.append(pill);
+  }
+  meta.append(refLink(row));
+  li.append(meta, mark(el('span', null, row.text), 'maintainers', 'text', whereId(row.id)));
+  return li;
+}
+
+function maintainerList(title, rows, emptyText) {
+  const parts = [el('h3', null, title)];
+  if (rows.length) {
+    const ul = el('ul', 'vd-list');
+    rows.forEach((r) => ul.append(maintainerItem(r)));
+    parts.push(ul);
+  } else {
+    parts.push(el('p', 'vd-empty', emptyText));
+  }
+  return parts;
+}
+
+function maintainerCard(summary, rows) {
+  const of = (section) => rows.filter((r) => r.maintainer === summary.maintainer && r.section === section);
+  const log = of('log').reverse();
+  const card = el('div', 'vd-card');
+  const top = el('div', 'vd-proj-top');
+  const pill = mark(el('span', 'vd-pill', summary.status), 'maintainers', 'status', whereId(summary.id));
+  pill.dataset.tone = summary.status;
+  top.append(el('h2', null, summary.title), pill);
+  card.append(top);
+
+  const meta = el('div', 'vd-meta');
+  meta.append(el('span', null, summary.charter));
+  const woke = Date.parse(summary.last_wake.replace(' ', 'T'));
+  meta.append(mark(el('span', null, summary.last_wake ? 'Last wake ' + summary.last_wake : 'No wake yet'), 'maintainers', 'last_wake', whereId(summary.id)));
+  if (summary.status === 'active' && woke && Date.now() - woke > STALE_WAKE_HOURS * 36e5) {
+    const late = el('span', 'vd-pill', 'no wake for ' + Math.floor((Date.now() - woke) / 864e5) + ' d');
+    late.dataset.tone = 'late';
+    meta.append(late);
+  }
+  card.append(meta);
+
+  const newest = log[0]?.date;
+  const weekAgo = newest ? isoDay(new Date(Date.parse(newest) - 6 * 864e5)) : '';
+  const week = log.filter((r) => r.date >= weekAgo);
+  const stats = el('div', 'vd-stats');
+  [['merged', 'merged'], ['escalated', 'escalated'], ['sent-back', 'sent back'], ['filed', 'filed'], ['audited', 'audits']].forEach(([kind, label]) => {
+    const s = el('span');
+    s.append(el('b', null, String(week.filter((r) => r.kind === kind).length)), ' ' + label);
+    stats.append(s);
+  });
+  card.append(stats, el('p', 'vd-note', newest ? 'In the 7 days up to ' + prettyDay(newest) : 'No activity yet'));
+
+  card.append(...maintainerList('Needs you', of('needs'), 'Nothing needs you.'));
+  card.append(...maintainerList('Changelog', log.filter((r) => r.kind === 'merged').slice(0, 20), 'Nothing merged yet.'));
+  card.append(...maintainerList('Other activity', log.filter((r) => r.kind !== 'merged').slice(0, 10), 'None.'));
+
+  const repos = of('repo');
+  const fold = el('details', 'vd-fold');
+  fold.append(el('summary', null, repos.length + ' repos'));
+  const ul = el('ul', 'vd-list');
+  repos.forEach((r) => ul.append(maintainerItem(r)));
+  fold.append(ul);
+  card.append(fold);
+  return card;
+}
+
+function drawMaintainers(st) {
+  const body = document.getElementById('maintainer-body');
+  if (['error', 'missing'].includes(st.status)) return body.replaceChildren(failedBox('No maintainer data'));
+  if (st.status !== 'ok') return body.replaceChildren(el('div', 'vd-card vd-loading dash-skeleton'));
+  const summaries = st.data.filter((r) => r.section === 'summary');
+  if (!summaries.length) return body.replaceChildren(el('p', 'vd-empty', 'No maintainer agents yet.'));
+  body.replaceChildren(...summaries.map((s) => maintainerCard(s, st.data)));
+}
+
 /* ---------- main ---------- */
 function draw() {
   drawHeader();
+  if (state.tab === 'maintainers') drawMaintainers(dash.data('maintainers'));
   const st = Object.fromEntries(DATASETS.map((id) => [id, dash.data(id)]));
   const failed = DATASETS.some((id) => ['error', 'missing'].includes(st[id].status));
   const ready = DATASETS.every((id) => st[id].status === 'ok');
