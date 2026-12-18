@@ -40,7 +40,9 @@ class TemplateTests(unittest.TestCase):
 
     def test_example_maintainer_note_passes_the_checker_and_exports_every_line(self):
         rules = (self.vault / 'CLAUDE.md').read_text()
-        example = re.search(r'```markdown\n(---\ntype: maintainer\n.*?)```', rules, re.S).group(1)
+        match = re.search(r'```markdown\n(---\ntype: maintainer\n.*?)```', rules, re.S)
+        assert match is not None, 'the vault rules lost their example maintainer note'
+        example = match.group(1)
         (self.vault / 'maintainers').mkdir()
         (self.vault / 'maintainers' / 'acme-fleet.md').write_text(example)
         self.assertEqual(self.run_check().stdout, '')

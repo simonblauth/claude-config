@@ -80,7 +80,7 @@ class ObserveTests(unittest.TestCase):
         fake.parent.mkdir()
         fake.write_text(FAKE_GH.replace('#!/usr/bin/env python3', f'#!{sys.executable}'))
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-        self.table = {'api user --jq .login': 'ada\n'}
+        self.table: dict[str, object] = {'api user --jq .login': 'ada\n'}
         self.config('charters = ["acme/maintaining"]')
         self.answer('acme/maintaining', FLEET)
 
@@ -348,13 +348,13 @@ class ObserveTests(unittest.TestCase):
         # A pull request a wake writes nothing on holds no release back: a draft, a held or a settled one.
         self.repo('acme/parser', prs=[pull(12, draft=True), pull(13)])
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
-        self.table[f'pr view 13 -R Acme/Parser --json headRefOid,baseRefName'] = {
+        self.table['pr view 13 -R Acme/Parser --json headRefOid,baseRefName'] = {
             'headRefOid': 'sha-13', 'baseRefName': 'main'}
         self.run_script('record', '--verdict', 'Acme/Parser', '13', 'settled')
         self.assertTrue(self.observe()[1]['acme/parser']['release_due'])
         # A due audit comes first: what it files may belong in the release.
         self.config('charters = ["acme/maintaining"]\nimprove_lines = 100\nimprove_days = 0')
-        self.table[f'api repos/acme/parser/commits/main --jq .sha'] = 'h2\n'
+        self.table['api repos/acme/parser/commits/main --jq .sha'] = 'h2\n'
         self.table[COMPARE.format('acme/parser', 'h1', 'h2')] = {'lines': 100000, 'files': 5}
         self.assertFalse(self.observe()[1]['acme/parser']['release_due'])
         self.assertEqual(repos['acme/units']['unreleased'], [])
@@ -765,6 +765,7 @@ class WindowTests(unittest.TestCase):
         import datetime
         import importlib.util
         spec = importlib.util.spec_from_file_location('observe', SCRIPT)
+        assert spec is not None and spec.loader is not None, SCRIPT
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
 
