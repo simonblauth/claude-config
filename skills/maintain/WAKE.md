@@ -40,13 +40,13 @@ The candidates are each repo's `ready` issues and the ones step 3 just made read
 
 **Whose issue it is.** An issue with `requester: true` is a request: the charter's `Requesters` line covers its author. Any other issue is a report. A report is worked only when it describes behaviour the repo already promises and fails to deliver. Every other report goes to the owner: swap `ready-for-agent` for `ready-for-human`, and comment who filed it and that the charter's requesters do not include them.
 
-**Budget.** Before you start each run, all of these must hold. When one fails, start nothing new for the rest of the wake, let the running work finish, and name what was left in the report.
+**Budget.** Runs start in batches, and before each batch all of these must hold. When one fails, start nothing new for the rest of the wake, let the running work finish, and name what was left in the report.
 
 - fewer than `max_runs` implementer runs started this wake, and fewer than `max_runs_per_repo` in that repo. Triage runs and audits do not count here.
 - `observe window` exits 0
 - when `respect_quota` is `true` and the session has a tool that reads its own usage status: that status is exactly `allowed`. A warning such as `allowed_warning` fails this.
 
-Take the candidates repo by repo in the observation's order, oldest issue first. Follow dispatch for `issue-to-pr` with the candidate issues as an issue-list scope. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
+Take the candidates repo by repo in the observation's order, oldest issue first. A batch is the next candidates the run counts still allow, per wake and per repo: with 1 run left it is one issue. Follow dispatch for `issue-to-pr` with exactly the batch as its issue-list scope, so dispatch starts nothing the budget did not allow. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget: the next batch may take another in its place. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
 
 ## 5. Audit
 
