@@ -59,7 +59,13 @@ The candidates are each repo's `ready` issues and the ones step 3 just made read
 - `observe window` exits 0
 - when `respect_quota` is `true` and the session has a tool that reads its own usage status: that status is exactly `allowed`. A warning such as `allowed_warning` fails this.
 
-Take the candidates repo by repo in the observation's order, oldest issue first. A batch is the next candidates the run counts still allow, per wake and per repo: with 1 run left it is one issue. Follow dispatch for `issue-to-pr` with exactly the batch as its issue-list scope, so dispatch starts nothing the budget did not allow. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget: the next batch may take another in its place. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
+Take the repos in the observation's order and each repo's candidates oldest first. **One repo is one chain:** a repo has one implementer at a time, and its next candidate starts when the pull request of the one before is merged, escalated, or sent back to an implementer that is gone. Finish a repo's candidates before you open a repo further down the order, while as many repos are in work as dispatch runs in parallel. A batch is therefore the next candidate of each repo in work, as far as the run counts still allow, per wake and per repo: with 1 run left it is one issue. Each chain moves on its own: a batch does not wait for the other chains, and a free run goes to the first chain that is ready for it. Resuming an implementer you sent back in this wake is no new run. Follow dispatch for `issue-to-pr` with exactly the batch as its issue-list scope, so dispatch starts nothing the budget did not allow. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget: the next batch may take another in its place. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
+
+**Batched releases.** In a repo whose entry says `releases: batched`, only a release pull request changes the version:
+
+- Add to dispatch's preamble that the pull request carries no version bump, whatever the repo's own instructions say about one. Send back a pull request that bumps it anyway: this check comes before the gate's, so such a pull request does not escalate as a critical path.
+- When such a repo has no candidate and no untriaged issue left, no run working, no audit due, merged pull requests of yours since its version last changed, and the budget has a run for it, file one issue that asks for the release: the version bump that those changes call for, and the changelog where the repo keeps one. Label it `ready-for-agent` and run it as the repo's last candidate. Its pull request escalates, with the merged pull requests it releases listed in your question. A repo with no version gets no release.
+- While a release pull request is open, the repo takes no further candidate.
 
 ## 5. Audit
 
@@ -75,7 +81,7 @@ Run `observe record --served <repo>...` for every repo that has no `error` and n
 2. **Changelog:** per repo, one line per merged pull request: its link and what changed for a user of the repo.
 3. **In progress:** pull requests sent back or waiting on checks, issues that wait on their reporter, stacks that wait on the owner. Per repo, the count of `unsorted` issues: they carry labels but none of the pipeline's, so triage takes one only after someone adds `needs-triage`.
 4. **Filed:** issues from proposals and audits, one line each.
-5. **Left for the next wake:** what the budget cut, with the limit that cut it.
+5. **Left for the next wake:** what this wake did not get to, with the limit or the rule that held it back.
 
 A wake with nothing to do writes one line saying so.
 

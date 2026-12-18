@@ -239,6 +239,17 @@ class ObserveTests(unittest.TestCase):
                 got = [entry['number'] for entry in repos['acme/parser']['issues']['untriaged'] if entry['requester']]
                 self.assertEqual(got, requesters)
 
+    def test_releases_are_per_change_unless_the_charter_batches_them(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.assertEqual(self.observe()[1]['acme/parser']['releases'], 'per change')
+        self.answer('acme/maintaining', FLEET.replace('Requesters:', 'Releases: `Batched`\nRequesters:'))
+        self.assertEqual(self.observe()[1]['acme/parser']['releases'], 'batched')
+        self.answer('acme/maintaining', FLEET.replace('Requesters:', 'Releases: weekly\nRequesters:'))
+        result, repos = self.observe()
+        self.assertEqual(repos, {})
+        self.assertIn('Releases', result['errors'][0]['error'])
+
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
         self.answer('acme/solo', '## Scope\nOwner: ada\nThis repo only.\n\n## Autonomy\n`merge`\n')

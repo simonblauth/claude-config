@@ -116,6 +116,10 @@ def field(text, name):
     return match.group(1).strip() if match else None
 
 
+class CharterError(Exception):
+    """A charter says something this script cannot act on."""
+
+
 def parse_charter(text, repo):
     """The parts of a charter this script acts on. The maintainer agent reads the rest itself."""
     scope = section(text, 'Scope')
@@ -124,10 +128,14 @@ def parse_charter(text, repo):
     for repo_line in re.findall(rf'^\s*[-*]\s*`?({REPO})`?\s*$', scope, re.M):
         repos.setdefault(same(repo_line), repo_line)
     autonomy = section(text, 'Autonomy')
+    releases = (field(scope, 'Releases') or 'per change').replace('`', '').strip().lower()
+    if releases not in ('per change', 'batched'):
+        raise CharterError(f'Releases is `per change` or `batched`, not {releases!r}')
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
         'owner': login(field(scope, 'Owner') or ''),
         'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
+        'releases': releases,
         'repos': list(repos.values()) or [repo],
         'autonomy': default.group(1) if default else 'shadow',
         'autonomy_by_repo': {same(name): level for name, level in
@@ -362,6 +370,7 @@ def observe_repo(repo, charter, source, state, config, now):
                 or any(audit['due'] for audit in audits.values()))
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
+        'releases': charter['releases'],
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,
@@ -384,7 +393,10 @@ def observe(config, state, now):
         if text is None:
             errors.append({'charter': charter_repo, 'error': 'no MAINTAINING.md on the default branch'})
             continue
-        charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
+        try:
+            charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
+        except CharterError as failure:
+            errors.append({'charter': charter_repo, 'error': str(failure)})
     for source, charter in charters.values():
         for repo in charter['repos']:
             if same(repo) in covered and same(repo) not in charters:
@@ -405,7 +417,11 @@ def observe(config, state, now):
                 errors.append({'charter': repo, 'error': f'cannot read its MAINTAINING.md: {failure}'})
                 continue
             if own is not None:
-                charter, source = parse_charter(own, repo), repo
+                try:
+                    charter, source = parse_charter(own, repo), repo
+                except CharterError as failure:
+                    errors.append({'charter': repo, 'error': str(failure)})
+                    continue
         if same(repo) not in map(same, charter['repos']):
             # Every observed repo is named by the Scope of the charter that governs it.
             errors.append({'charter': source, 'error': f'its Scope does not list {repo}, so no charter governs {repo}'})
