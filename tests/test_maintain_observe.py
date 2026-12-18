@@ -209,9 +209,17 @@ class ObserveTests(unittest.TestCase):
         _, repos = self.observe()
         numbers = {key: [entry['number'] for entry in value] for key, value in repos['acme/parser']['issues'].items()}
         self.assertEqual(numbers, {
-            'untriaged': [1, 2, 9], 'replied': [7], 'ready': [3], 'claimed': [5],
-            'waiting_on_owner': [6], 'waiting_on_reporter': [8],
+            'untriaged': [1, 2], 'replied': [7], 'ready': [3], 'claimed': [5],
+            'waiting_on_owner': [6], 'waiting_on_reporter': [8], 'unsorted': [9],
         })
+
+    def test_an_issue_with_only_other_labels_is_no_work_for_triage(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', issues=[issue(9, ['bug'])])
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
+        _, repos = self.observe()
+        self.assertEqual([entry['number'] for entry in repos['acme/parser']['issues']['unsorted']], [9])
+        self.assertTrue(repos['acme/parser']['quiet'])
 
     def test_requesters_rule_decides_whose_issue_counts(self):
         people = [issue(1, login='ada', association='NONE'), issue(2, login='bob', association='MEMBER'),

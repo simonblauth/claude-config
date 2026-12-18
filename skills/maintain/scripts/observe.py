@@ -245,7 +245,8 @@ def observe_repo(repo, charter, source, state, config, now):
             'waiting_on_owner': agent and escalated and not owner_answered(repo, pr['number'], charter['owner']),
         })
 
-    issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [], 'waiting_on_reporter': []}
+    issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [],
+              'waiting_on_reporter': [], 'unsorted': []}
     improve_backlog = 0
     for issue in gh_list(f'repos/{repo}/issues?state=open') or []:
         if 'pull_request' in issue:
@@ -261,8 +262,12 @@ def observe_repo(repo, charter, source, state, config, now):
             improve_backlog += 1
         if 'agent:claimed' in labels:
             issues['claimed'].append(entry)
-        elif not labels & PIPELINE or 'needs-triage' in labels:
+        elif not labels or 'needs-triage' in labels:
+            # Dispatch's triage takes exactly these: an issue with no label at all, or with `needs-triage`.
             issues['untriaged'].append(entry)
+        elif not labels & PIPELINE:
+            # Labelled, but with none of the pipeline's labels: triage does not pick it up.
+            issues['unsorted'].append(entry)
         elif 'needs-info' in labels:
             replied = bool(issue['comments']) and reporter_replied(repo, issue['number'])
             issues['replied' if replied else 'waiting_on_reporter'].append(entry)

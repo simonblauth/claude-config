@@ -60,7 +60,7 @@ Run `observe record --served <repo>...` for every repo that has nothing under "L
 
 1. **Needs you:** each escalation as a question with its link, the options with their cost, and your recommendation. Each report handed to the owner, each `error`, each repo dispatch refused. Nothing else goes here.
 2. **Changelog:** per repo, one line per merged pull request: its link and what changed for a user of the repo.
-3. **In progress:** pull requests sent back or waiting on checks, issues that wait on their reporter, stacks that wait on the owner.
+3. **In progress:** pull requests sent back or waiting on checks, issues that wait on their reporter, stacks that wait on the owner. Per repo, the count of `unsorted` issues: they carry labels but none of the pipeline's, so triage takes one only after someone adds `needs-triage`.
 4. **Filed:** issues from proposals and audits, one line each.
 5. **Left for the next wake:** what the budget cut, with the limit that cut it.
 
