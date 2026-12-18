@@ -250,6 +250,22 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual(repos, {})
         self.assertIn('Releases', result['errors'][0]['error'])
 
+    def test_a_bad_own_charter_is_one_error_and_the_shared_one_does_not_stand_in(self):
+        bad = '## Scope\nOwner: ada\nReleases: weekly\n- acme/parser\n\n## Autonomy\nmerge\n'
+        for charters in ('"acme/maintaining"', '"acme/maintaining", "acme/parser"'):
+            with self.subTest(charters=charters):
+                self.config(f'charters = [{charters}]')
+                self.answer('acme/parser', bad)
+                self.repo('acme/parser')
+                self.repo('acme/units')
+                result, repos = self.observe()
+                self.assertEqual(list(repos), ['acme/units'])
+                self.assertEqual([error['charter'] for error in result['errors']], ['acme/parser'])
+        self.table[f'api repos/acme/parser/contents/MAINTAINING.md {RAW}'] = {'fails': 'HTTP 502'}
+        result, repos = self.observe()
+        self.assertEqual(list(repos), ['acme/units'])
+        self.assertEqual([error['charter'] for error in result['errors']], ['acme/parser'])
+
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
         self.answer('acme/solo', '## Scope\nOwner: ada\nThis repo only.\n\n## Autonomy\n`merge`\n')

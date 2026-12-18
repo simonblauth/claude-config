@@ -383,12 +383,13 @@ def observe(config, state, now):
     except ReadFailed as failure:
         # Without this, a lost login would read as every charter missing.
         raise SystemExit(f'gh cannot reach GitHub ({failure}): check `gh auth status`')
-    charters, covered, errors = {}, {}, []
+    charters, covered, errors, unusable = {}, {}, [], set()
     for charter_repo in config['charters']:
         try:
             text = fetch_charter(charter_repo)
         except ReadFailed as failure:
             errors.append({'charter': charter_repo, 'error': f'cannot read its MAINTAINING.md: {failure}'})
+            unusable.add(same(charter_repo))
             continue
         if text is None:
             errors.append({'charter': charter_repo, 'error': 'no MAINTAINING.md on the default branch'})
@@ -397,6 +398,7 @@ def observe(config, state, now):
             charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
         except CharterError as failure:
             errors.append({'charter': charter_repo, 'error': str(failure)})
+            unusable.add(same(charter_repo))
     for source, charter in charters.values():
         for repo in charter['repos']:
             if same(repo) in covered and same(repo) not in charters:
@@ -406,6 +408,9 @@ def observe(config, state, now):
     repos = []
     for key, (repo, charter, source) in covered.items():
         # A repo's own charter replaces a shared one for that repo, whether or not the config names it.
+        if key in unusable:
+            # Its own charter is there and already reported: the shared one does not stand in for it.
+            continue
         if key in charters:
             repo, charter = charters[key]
             source = repo
