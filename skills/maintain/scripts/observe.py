@@ -312,18 +312,19 @@ def observe(config, state, now):
         charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
     for source, charter in charters.values():
         for repo in charter['repos']:
-            if same(repo) != same(source) and same(repo) in charters:
-                continue  # The config names the repo's own charter, and that one replaces a shared charter.
-            if same(repo) in covered:
+            if same(repo) in covered and same(repo) not in charters:
                 errors.append({'charter': source, 'error': f'{repo} is already covered by {covered[same(repo)][2]}'})
                 continue
-            covered[same(repo)] = (repo, charter, source)
+            covered.setdefault(same(repo), (repo, charter, source))
     repos = []
-    for repo, charter, source in covered.values():
-        if same(repo) != same(source):
+    for key, (repo, charter, source) in covered.items():
+        # A repo's own charter replaces a shared one for that repo, whether or not the config names it.
+        if key in charters:
+            repo, charter = charters[key]
+            source = repo
+        elif same(repo) != same(source):
             own = fetch_charter(repo)
             if own is not None:
-                # A repo's own charter replaces the fleet charter for that repo.
                 charter, source = parse_charter(own, repo), repo
         repos.append(observe_repo(repo, charter, source, state, config, now))
     # Longest unserved first, so a wake that a limit cuts short does not starve the same repos.
