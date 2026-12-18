@@ -148,6 +148,27 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual([error['charter'] for error in result['errors']], ['acme/other'])
         self.assertIn('acme/units', result['errors'][0]['error'])
 
+    def test_scope_takes_only_bare_repo_bullets_once_each(self):
+        self.answer('acme/maintaining', FLEET.replace('- acme/units\n', '- `acme/units`\n- acme/units\n- acme/units before acme/parser\n'))
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual(set(repos), {'acme/parser', 'acme/units'})
+
+    def test_owner_and_requesters_ignore_backticks_and_letter_case(self):
+        people = [issue(1, login='ada', association='NONE'), issue(2, login='Bob', association='NONE'),
+                  issue(3, login='cy', association='CONTRIBUTOR')]
+        for line, requesters in (('`contributors`', [1, 3]), ('`bob`, @CY', [1, 2, 3]), ('Owner', [1])):
+            with self.subTest(line=line):
+                self.answer('acme/maintaining', FLEET.replace('@ada', '`@Ada`').replace('anyone with access', line))
+                self.repo('acme/parser', issues=people)
+                self.repo('acme/units')
+                _, repos = self.observe()
+                self.assertEqual(repos['acme/parser']['owner'], 'Ada')
+                got = [entry['number'] for entry in repos['acme/parser']['issues']['untriaged'] if entry['requester']]
+                self.assertEqual(got, requesters)
+
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
         self.answer('acme/solo', '## Scope\nOwner: ada\nThis repo only.\n\n## Autonomy\n`merge`\n')

@@ -97,25 +97,32 @@ def field(text, name):
 def parse_charter(text, repo):
     """The parts of a charter this script acts on. The maintainer agent reads the rest itself."""
     scope = section(text, 'Scope')
-    repos = re.findall(rf'^\s*[-*]\s*`?({REPO})`?', scope, re.M)
+    # A repo line is a bullet that holds a repo and nothing else, so a bullet about merge order does not count.
+    repos = list(dict.fromkeys(re.findall(rf'^\s*[-*]\s*`?({REPO})`?\s*$', scope, re.M)))
     autonomy = section(text, 'Autonomy')
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
-        'owner': (field(scope, 'Owner') or '').lstrip('@'),
-        'requesters': field(scope, 'Requesters') or 'owner',
+        'owner': login(field(scope, 'Owner') or ''),
+        'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
         'repos': repos or [repo],
         'autonomy': default.group(1) if default else 'shadow',
         'autonomy_by_repo': dict(re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M)),
     }
 
 
+def login(text):
+    """A forge login as a charter may write it: in backticks, with an `@`."""
+    return text.strip().strip('`').lstrip('@')
+
+
 def fetch_charter(repo):
     return gh('api', f'repos/{repo}/contents/MAINTAINING.md', '-H', 'Accept: application/vnd.github.raw')
 
 
-def is_requester(login, association, charter):
-    rule = charter['requesters'].strip().lower()
-    if login == charter['owner']:
+def is_requester(author, association, charter):
+    # GitHub logins match without regard to case.
+    rule, author = charter['requesters'].strip().lower(), author.lower()
+    if author == charter['owner'].lower():
         return True
     if rule == 'owner':
         return False
@@ -123,7 +130,7 @@ def is_requester(login, association, charter):
         return association in ACCESS
     if rule == 'contributors':
         return association in ACCESS | {'CONTRIBUTOR'}
-    return login in {name.strip().lstrip('@') for name in charter['requesters'].split(',')}
+    return author in {login(name).lower() for name in rule.split(',')}
 
 
 def attributed(body):
@@ -193,10 +200,10 @@ def observe_repo(repo, charter, source, state, config, now):
         if 'pull_request' in issue:
             continue
         labels = {label['name'].lower() for label in issue['labels']}
-        login = issue['user']['login']
+        author = issue['user']['login']
         entry = {
-            'number': issue['number'], 'title': issue['title'], 'author': login,
-            'requester': is_requester(login, issue['author_association'], charter),
+            'number': issue['number'], 'title': issue['title'], 'author': author,
+            'requester': is_requester(author, issue['author_association'], charter),
             'agent_filed': attributed(issue['body']),
         }
         if labels & {'source:improve', 'source:architecture'}:
