@@ -153,10 +153,12 @@ def login(text):
     return text.strip().strip('`').lstrip('@')
 
 
+RAW = ('-H', 'Accept: application/vnd.github.raw')
+
+
 def fetch_charter(repo):
     """The repo's charter, or None when it has none."""
-    return gh('api', f'repos/{repo}/contents/MAINTAINING.md', '-H', 'Accept: application/vnd.github.raw',
-              missing_ok=True)
+    return gh('api', f'repos/{repo}/contents/MAINTAINING.md', *RAW, missing_ok=True)
 
 
 def is_requester(author, association, charter):
@@ -294,6 +296,47 @@ def what_follows(pr, record, sits_on, open_heads, below_gone):
 
 
 WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
+VERSION_FILES = ('Project.toml', 'pyproject.toml')
+
+
+def unreleased(repo, branch):
+    """Numbers of the agent's pull requests merged since the repo's version last changed.
+
+    Empty for a repo that states no version. Reads the last 20 commits of the version file: when the version
+    is older than those, the oldest of them stands in for the commit that changed it.
+    """
+    for path in VERSION_FILES:
+        history = gh_json('api', f'repos/{repo}/commits?path={path}&sha={branch}&per_page=20', '--jq',
+                          '[.[] | {sha, date: .commit.committer.date}]')
+        if not history:
+            continue
+
+        def version(commit):
+            text = gh('api', f'repos/{repo}/contents/{path}?ref={commit["sha"]}', *RAW, missing_ok=True)
+            found = re.search(r'^version\s*=\s*["\'](.+?)["\']', text or '', re.M)
+            return found.group(1) if found else None
+
+        current = version(history[0])
+        if current is None:
+            return []
+        changed = history[0]
+        for commit in history[1:]:
+            if version(commit) != current:
+                break
+            changed = commit
+        # The pull request that brought the change is released with it, and so is all that merged before it did.
+        brought = gh_json('api', f'repos/{repo}/commits/{changed["sha"]}/pulls', '--jq', '[.[] | {number, merged_at}]')
+        since = max([changed['date'], *(pr['merged_at'] for pr in brought if pr['merged_at'])], key=stamp)
+        merged = gh_json('pr', 'list', '-R', repo, '--state', 'merged', '--base', branch, '--limit', '100',
+                         '--json', 'number,body,mergedAt')
+        return sorted(pr['number'] for pr in merged
+                      if attributed(pr['body']) and stamp(pr['mergedAt']) > stamp(since)
+                      and pr['number'] not in {pr['number'] for pr in brought})
+    return []
+
+
+def stamp(text):
+    return datetime.datetime.fromisoformat(text.replace('Z', '+00:00'))
 
 
 def observe_repo(repo, charter, source, state, config, now):
@@ -366,11 +409,13 @@ def observe_repo(repo, charter, source, state, config, now):
     agent_prs = [pr for pr in prs if pr['agent'] and (pr['next'] not in WAITS or pr['below_gone'] and not pr['parked'])]
     audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
-    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']
+    # Merged work that waits for its release is work: without it a later wake would pass the repo by.
+    waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
+    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready'] or waits_for_release
                 or any(audit['due'] for audit in audits.values()))
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
-        'releases': charter['releases'],
+        'releases': charter['releases'], 'unreleased': waits_for_release,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,

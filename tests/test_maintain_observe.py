@@ -30,6 +30,7 @@ INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --paginate --slurp'
 REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
 COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
            '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
+HISTORY = 'api repos/{}/commits?path={}&sha=main&per_page=20 --jq [.[] | {{sha, date: .commit.committer.date}}]'
 PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
@@ -99,6 +100,20 @@ class ObserveTests(unittest.TestCase):
         self.table[f'api repos/{name}/commits/main --jq .sha'] = head + '\n'
         self.table[f'pr list -R {name} --state open --limit 1000 --json {PR_FIELDS}'] = list(prs)
         self.table[f'api repos/{name}/issues?state=open&per_page=100 --paginate --slurp'] = [list(issues)]
+        for path in ('Project.toml', 'pyproject.toml'):
+            self.table[HISTORY.format(name, path)] = []
+
+    def versions(self, name, history, merged=(), brought=(), path='Project.toml'):
+        """The repo's version file, newest commit first as (sha, date, version), and its merged pull requests."""
+        self.table[HISTORY.format(name, path)] = [{'sha': sha, 'date': date} for sha, date, _ in history]
+        for sha, _, version in history:
+            self.table[f'api repos/{name}/contents/{path}?ref={sha} {RAW}'] = (
+                f'name = "x"\nversion = "{version}"\n' if version else 'name = "x"\n')
+        self.table[f'api repos/{name}/commits/{history[0][0]}/pulls --jq [.[] | {{number, merged_at}}]'] = list(brought)
+        for sha, _, _ in history[1:]:
+            self.table[f'api repos/{name}/commits/{sha}/pulls --jq [.[] | {{number, merged_at}}]'] = list(brought)
+        self.table[f'pr list -R {name} --state merged --base main --limit 100 --json number,body,mergedAt'] = [
+            {'number': number, 'body': body, 'mergedAt': at} for number, body, at in merged]
 
     def nothing_written(self, name, number):
         for path in (COMMENTS, REVIEWS, INLINE):
@@ -265,6 +280,47 @@ class ObserveTests(unittest.TestCase):
         result, repos = self.observe()
         self.assertEqual(list(repos), ['acme/units'])
         self.assertEqual([error['charter'] for error in result['errors']], ['acme/parser'])
+
+    def batched(self):
+        self.answer('acme/maintaining', FLEET.replace('Requesters:', 'Releases: batched\nRequesters:'))
+        for name in ('acme/parser', 'acme/units'):
+            self.repo(name)
+            self.run_script('record', '--audit', 'improve', name, 'h1')
+
+    def test_merged_work_since_the_version_changed_keeps_a_batched_repo_from_being_quiet(self):
+        self.batched()
+        history = [('c3', '2026-03-01T00:00:00Z', '1.2.0'), ('c2', '2026-02-01T00:00:00Z', '1.2.0'),
+                   ('c1', '2026-01-01T00:00:00Z', '1.1.0')]
+        merged = [(9, LINE, '2026-03-05T00:00:00Z'), (8, 'by a person', '2026-03-04T00:00:00Z'),
+                  (7, LINE, '2026-02-10T00:00:00Z'), (6, LINE, '2026-02-02T00:00:00Z'),
+                  (5, LINE, '2026-01-15T00:00:00Z')]
+        # Pull request 6 brought the version change and merged a day after its commit was written.
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-02T00:00:00Z'}])
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
+        self.assertFalse(repos['acme/parser']['quiet'])
+        self.assertEqual(repos['acme/units']['unreleased'], [])
+        self.assertTrue(repos['acme/units']['quiet'])
+
+    def test_a_repo_with_nothing_merged_since_its_version_changed_is_quiet(self):
+        self.batched()
+        self.versions('acme/parser', [('c2', '2026-02-01T00:00:00Z', '1.2.0'), ('c1', '2026-01-01T00:00:00Z', '1.1.0')],
+                      [(5, LINE, '2026-01-15T00:00:00Z')], path='pyproject.toml')
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [])
+        self.assertTrue(repos['acme/parser']['quiet'])
+
+    def test_unreleased_work_is_only_looked_for_where_releases_are_batched_and_a_version_exists(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        history = [('c1', '2026-01-01T00:00:00Z', '1.1.0')]
+        self.versions('acme/parser', history, [(5, LINE, '2026-01-15T00:00:00Z')])
+        self.assertEqual(self.observe()[1]['acme/parser']['unreleased'], [])
+        self.batched()
+        self.versions('acme/parser', [('c1', '2026-01-01T00:00:00Z', None)], [(5, LINE, '2026-01-15T00:00:00Z')])
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [])
+        self.assertTrue(repos['acme/parser']['quiet'])
 
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
