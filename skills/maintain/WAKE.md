@@ -63,4 +63,6 @@ Run `python3 scripts/observe.py record --served <repo>...` for every repo that h
 
 A wake with nothing to do writes one line saying so.
 
-**Done when** every repo that was not quiet has a line in the report or sits under "Left for the next wake", every merge in the changelog reads `MERGED` in a `gh pr view` of this turn, and no run of this wake is still working.
+**The vault.** When the vault at `$VAULT_DIR` (default `~/vault`) has a `maintainer` type in its `schema.yaml`, the report also goes there. Read "Maintainer notes" in the vault's `CLAUDE.md` and, for each charter, write its note in that shape, creating the note on the charter's first wake: section 1 becomes `Needs you`, each observed repo gets a `Repos` line, and every merge, send-back, escalation, filed issue and audit of this wake gets a `Log` line. Sync as the vault's `CLAUDE.md` says, then follow the `dashboard` skill to refresh the dashboard.
+
+**Done when** every repo that was not quiet has a line in the report or sits under "Left for the next wake", every merge in the changelog reads `MERGED` in a `gh pr view` of this turn, no run of this wake is still working, and a vault that takes maintainer notes holds this wake's lines.
