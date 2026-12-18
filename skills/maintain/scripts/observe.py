@@ -182,8 +182,15 @@ def days_since(stamp, now):
     return (now - datetime.datetime.fromisoformat(stamp)).days
 
 
-def audit_status(repo, kind, head, state, config, now, improve_backlog, agent_prs):
-    """Whether an audit of `kind` is due. Also sets the architecture baseline on first sight."""
+# GitHub lists at most this many changed files for one comparison, all on its first page.
+COMPARE_FILE_CAP = 300
+
+
+def audit_status(repo, kind, head, state, config, now, improve_backlog):
+    """Whether churn makes an audit of `kind` due. Also sets the architecture baseline on first sight.
+
+    Whether the repo is settled enough to start one is the wake's check, made when the audit would start.
+    """
     last = state['audits'].setdefault(repo, {}).get(kind)
     if last is None and kind == 'architecture':
         # Architecture review counts churn from the first wake that saw the repo, not from its first commit.
@@ -210,8 +217,6 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog, agent_pr
             status.update(due=True, reason=f'{lines} changed lines in {days} days')
     if status['due'] and improve_backlog >= config['audit_backlog']:
         status.update(due=False, reason=f'{improve_backlog} audit issues still open')
-    if status['due'] and agent_prs:
-        status.update(due=False, reason='agent pull requests are open')
     return status
 
 
@@ -266,7 +271,7 @@ def observe_repo(repo, charter, source, state, config, now):
             issues['waiting_on_owner'].append(entry)
 
     agent_prs = [pr for pr in prs if pr['agent'] and not pr['waiting_on_owner']]
-    audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog, agent_prs)
+    audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
     work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']
                 or any(audit['due'] for audit in audits.values()))

@@ -50,7 +50,7 @@ Take the candidates repo by repo in the observation's order, oldest issue first.
 
 ## 5. Audit
 
-An audit is due where the observation says `due: true`. Run at most `max_audits` per wake, while the window and usage checks of step 4 hold. Start one only when its repo has no run of this wake still working and, at that moment, no open agent pull request other than ones that wait on the owner.
+An audit is due where the observation says `due: true`: enough has changed since the last one. Whether the repo is settled enough to start it is your check, below. Run at most `max_audits` per wake, while the window and usage checks of step 4 hold. Start one only when its repo has no run of this wake still working and, at that moment, no open agent pull request other than ones that wait on the owner.
 
 Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-architecture` (the `architecture` entry), one repo per audit. With `scope: changes`, add to the preamble that the audit covers the files changed between the entry's `since` commit and the default branch, and their direct callers. When the run reports, record it: `observe record --audit <kind> <repo> <sha>`, with the commit the audit's worktree was cut from. The issues an audit files wait for the next wake's triage.
 

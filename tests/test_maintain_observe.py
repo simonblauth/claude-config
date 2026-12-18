@@ -291,8 +291,7 @@ class ObserveTests(unittest.TestCase):
         _, repos = self.observe()
         self.assertTrue(repos['acme/parser']['audits']['improve']['due'])
         self.assertFalse(repos['acme/parser']['audits']['architecture']['due'])
-        self.assertFalse(repos['acme/units']['audits']['improve']['due'])
-        self.assertIn('pull requests', repos['acme/units']['audits']['improve']['reason'])
+        self.assertTrue(repos['acme/units']['audits']['improve']['due'])
         self.assertEqual(self.state()['audits']['acme/parser']['architecture']['sha'], 'h1')
 
     def test_later_audit_waits_for_churn_age_and_a_short_backlog(self):
