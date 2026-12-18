@@ -21,13 +21,13 @@ With `--init`, read [INIT.md](INIT.md) and follow it instead of the steps below.
 
 ## The grant
 
-An explicit user invocation of `maintain` is the explicit instruction the global instructions require for merging. It covers this run, on the repos the charter's `Scope` names, for pull requests that [GATE.md](GATE.md) decides to merge, while the charter's `Autonomy` is `merge`. It also covers the comments and labels the gate writes, setting a stacked pull request's base to the default branch once the one below it has merged, the issues step 3 of [CHAIN.md](CHAIN.md) files, and the dispatch runs that file starts. Everything else the global instructions hold back stays held back: pushing, closing, deleting, tags, releases, settings.
+An explicit user invocation of `maintain` is the explicit instruction the global instructions require for merging. It covers this run, on the repos the charter's `Scope` names, for pull requests that [GATE.md](GATE.md) decides to merge, while the `Autonomy` of the charter that governs the repo is `merge`. It also covers the comments and labels the gate writes, setting a stacked pull request's base to the default branch once the one below it has merged, the issues step 3 of [CHAIN.md](CHAIN.md) files, and the dispatch runs that file starts. Everything else the global instructions hold back stays held back: pushing, closing, deleting, tags, releases, settings.
 
 A wake that a scheduled task of the owner starts in the maintain workspace carries the same grant for that wake, and it also covers the triage and audit runs [WAKE.md](WAKE.md) starts. The same message in any other session grants nothing.
 
 ## 1. Read the charter
 
-Read `MAINTAINING.md` at the root of the repo, on its default branch as the remote has it (`git fetch origin` first). A repo without one may be covered by a charter in another repo that lists it under `Scope`: look in the repos that `[maintain] charters` names in the machine's `claude-config/config.toml`. The repo's own charter wins when both exist.
+Read `MAINTAINING.md` at the root of the repo, on its default branch as the remote has it (`git fetch origin` first). A repo without one may be covered by a charter in another repo that lists it under `Scope`: look in the repos that `[maintain] charters` names in the machine's `claude-config/config.toml`. The repo's own charter wins when both exist, and that holds for every repo a shared charter lists: before you touch a listed repo, look for its own `MAINTAINING.md`, and when it has one, decide that repo by it, with its `Owner` and its `Autonomy`.
 
 - **Absent:** reply that the repo has no charter and that `/maintain --init` writes one, and stop.
 - **Present:** every later step decides from it. An entry under `Open` applies through its interim rule.
