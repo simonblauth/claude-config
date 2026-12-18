@@ -1,0 +1,314 @@
+"""Collect what a maintainer agent's wake has to decide on, as one JSON document.
+
+    observe.py [observe] [--look]             the state of every repo the charters cover
+    observe.py window                         whether new work may start now (exit 0) or not (exit 1)
+    observe.py record --served REPO...        mark repos as served by this wake
+    observe.py record --audit KIND REPO SHA   mark an audit of KIND (improve, architecture) as done at SHA
+
+Reads `[maintain]` in $XDG_CONFIG_HOME/claude-config/config.toml and keeps its own state in
+$XDG_STATE_HOME/claude-config/maintain.json. It reads GitHub through `gh` and writes nothing there.
+
+A wake runs only in the maintain workspace, so `observe` refuses any other directory. `--look` observes
+from anywhere and leaves the state file alone.
+"""
+
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+
+DEFAULTS = {
+    'charters': [],
+    'max_runs': 4,
+    'max_runs_per_repo': 2,
+    'max_audits': 1,
+    'window': None,
+    'respect_quota': True,
+    'workspace': '~/workspaces/maintain',
+    'improve_lines': 1500,
+    'improve_days': 14,
+    'architecture_lines': 5000,
+    'architecture_days': 60,
+    'audit_backlog': 3,
+}
+PIPELINE = {'needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix'}
+# GitHub's author_association values that mean the author can push to the repo.
+ACCESS = {'OWNER', 'MEMBER', 'COLLABORATOR'}
+REPO = r'[\w.-]+/[\w.-]+'
+
+
+def config_path():
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'claude-config' / 'config.toml'
+
+
+def state_path():
+    return Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'claude-config' / 'maintain.json'
+
+
+def load_config():
+    path = config_path()
+    table = tomllib.loads(path.read_text()).get('maintain', {}) if path.exists() else {}
+    unknown = set(table) - set(DEFAULTS)
+    if unknown:
+        raise SystemExit(f'{path}: unknown [maintain] keys: {", ".join(sorted(unknown))}')
+    return {**DEFAULTS, **table}
+
+
+def load_state():
+    path = state_path()
+    return json.loads(path.read_text()) if path.exists() else {'served': {}, 'audits': {}}
+
+
+def save_state(state):
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\n')
+
+
+def gh(*args):
+    """Output of one `gh` call, or None when it fails (a missing file, a repo without access)."""
+    out = subprocess.run(['gh', *args], capture_output=True, text=True)
+    return out.stdout if out.returncode == 0 else None
+
+
+def gh_json(*args):
+    out = gh(*args)
+    return None if out is None else json.loads(out)
+
+
+def section(charter, heading):
+    match = re.search(rf'^## {re.escape(heading)}\s*\n(.*?)(?=^## |\Z)', charter, re.M | re.S)
+    return match.group(1) if match else ''
+
+
+def field(text, name):
+    match = re.search(rf'^{name}:\s*(.+)$', text, re.M)
+    return match.group(1).strip() if match else None
+
+
+def parse_charter(text, repo):
+    """The parts of a charter this script acts on. The maintainer agent reads the rest itself."""
+    scope = section(text, 'Scope')
+    repos = re.findall(rf'^\s*[-*]\s*`?({REPO})`?', scope, re.M)
+    autonomy = section(text, 'Autonomy')
+    default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
+    return {
+        'owner': (field(scope, 'Owner') or '').lstrip('@'),
+        'requesters': field(scope, 'Requesters') or 'owner',
+        'repos': repos or [repo],
+        'autonomy': default.group(1) if default else 'shadow',
+        'autonomy_by_repo': dict(re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M)),
+    }
+
+
+def fetch_charter(repo):
+    return gh('api', f'repos/{repo}/contents/MAINTAINING.md', '-H', 'Accept: application/vnd.github.raw')
+
+
+def is_requester(login, association, charter):
+    rule = charter['requesters'].strip().lower()
+    if login == charter['owner']:
+        return True
+    if rule == 'owner':
+        return False
+    if rule == 'anyone with access':
+        return association in ACCESS
+    if rule == 'contributors':
+        return association in ACCESS | {'CONTRIBUTOR'}
+    return login in {name.strip().lstrip('@') for name in charter['requesters'].split(',')}
+
+
+def attributed(body):
+    """Whether text starts with an attribution line, as the global instructions define it."""
+    first = (body or '').lstrip().split('\n', 1)[0]
+    return first.startswith('> *') and ' on behalf of ' in first
+
+
+def days_since(stamp, now):
+    return (now - datetime.datetime.fromisoformat(stamp)).days
+
+
+def audit_status(repo, kind, head, state, config, now, improve_backlog, agent_prs):
+    """Whether an audit of `kind` is due. Also sets the architecture baseline on first sight."""
+    last = state['audits'].setdefault(repo, {}).get(kind)
+    if last is None and kind == 'architecture':
+        # Architecture review counts churn from the first wake that saw the repo, not from its first commit.
+        last = state['audits'][repo][kind] = {'sha': head, 'date': now.isoformat(), 'baseline': True}
+    if last is None:
+        status = {'due': True, 'reason': 'never audited', 'scope': 'full'}
+    else:
+        lines = 0
+        if last['sha'] != head:
+            lines = gh_json('api', f'repos/{repo}/compare/{last["sha"]}...{head}',
+                            '--jq', '[.files[] | .additions + .deletions] | add // 0')
+        days = days_since(last['date'], now)
+        status = {'since': last['sha'], 'lines': lines, 'days': days, 'scope': 'changes'}
+        if lines is None:
+            status.update(due=False, reason='the last audited commit is gone from the default branch', scope='full')
+        elif lines < config[f'{kind}_lines']:
+            status.update(due=False, reason=f'{lines} changed lines, below {config[f"{kind}_lines"]}')
+        elif days < config[f'{kind}_days']:
+            status.update(due=False, reason=f'last audit {days} days ago, under {config[f"{kind}_days"]}')
+        else:
+            status.update(due=True, reason=f'{lines} changed lines in {days} days')
+    if status['due'] and improve_backlog >= config['audit_backlog']:
+        status.update(due=False, reason=f'{improve_backlog} audit issues still open')
+    if status['due'] and agent_prs:
+        status.update(due=False, reason='agent pull requests are open')
+    return status
+
+
+def observe_repo(repo, charter, source, state, config, now):
+    info = gh_json('api', f'repos/{repo}', '--jq', '{branch: .default_branch, archived: .archived}')
+    if info is None:
+        return {'repo': repo, 'error': 'cannot read the repo'}
+    if info['archived']:
+        return {'repo': repo, 'error': 'archived'}
+    head = (gh('api', f'repos/{repo}/commits/{info["branch"]}', '--jq', '.sha') or '').strip()
+
+    prs = []
+    for pr in gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '100', '--json',
+                      'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository') or []:
+        labels = [label['name'] for label in pr['labels']]
+        prs.append({
+            'number': pr['number'], 'title': pr['title'], 'base': pr['baseRefName'], 'head': pr['headRefName'],
+            'agent': attributed(pr['body']) and not pr['isCrossRepository'],
+            'draft': pr['isDraft'], 'hold': 'hold' in labels, 'stacked': pr['baseRefName'] != info['branch'],
+            'escalated': 'ready-for-human' in labels,
+        })
+
+    issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [], 'waiting_on_reporter': []}
+    improve_backlog = 0
+    listed = gh_json('api', f'repos/{repo}/issues?state=open&per_page=100', '--paginate', '--slurp') or []
+    for issue in (item for page in listed for item in page):
+        if 'pull_request' in issue:
+            continue
+        labels = {label['name'].lower() for label in issue['labels']}
+        login = issue['user']['login']
+        entry = {
+            'number': issue['number'], 'title': issue['title'], 'author': login,
+            'requester': is_requester(login, issue['author_association'], charter),
+            'agent_filed': attributed(issue['body']),
+        }
+        if labels & {'source:improve', 'source:architecture'}:
+            improve_backlog += 1
+        if 'agent:claimed' in labels:
+            issues['claimed'].append(entry)
+        elif not labels & PIPELINE or 'needs-triage' in labels:
+            issues['untriaged'].append(entry)
+        elif 'needs-info' in labels:
+            newest = gh('api', f'repos/{repo}/issues/{issue["number"]}/comments?per_page=100',
+                        '--jq', '.[-1].body // ""') if issue['comments'] else ''
+            replied = bool(newest) and not attributed(newest) and not newest.lstrip().startswith('> *This was generated by AI')
+            issues['replied' if replied else 'waiting_on_reporter'].append(entry)
+        elif 'ready-for-agent' in labels:
+            if issue['assignees']:
+                continue
+            issues['ready'].append(entry)
+        elif 'ready-for-human' in labels:
+            issues['waiting_on_owner'].append(entry)
+
+    agent_prs = [pr for pr in prs if pr['agent']]
+    audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog, agent_prs)
+              for kind in ('improve', 'architecture')}
+    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']
+                or any(audit['due'] for audit in audits.values()))
+    return {
+        'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
+        'autonomy': charter['autonomy_by_repo'].get(repo, charter['autonomy']),
+        'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(repo),
+        'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,
+    }
+
+
+def observe(config, state, now):
+    if gh('api', 'user', '--jq', '.login') is None:
+        # Without this, a lost login would read as every charter missing.
+        raise SystemExit('gh cannot reach GitHub: check `gh auth status`')
+    covered, errors = {}, []
+    for charter_repo in config['charters']:
+        text = fetch_charter(charter_repo)
+        if text is None:
+            errors.append({'charter': charter_repo, 'error': 'no MAINTAINING.md on the default branch'})
+            continue
+        charter = parse_charter(text, charter_repo)
+        for repo in charter['repos']:
+            if repo in covered:
+                errors.append({'charter': charter_repo, 'error': f'{repo} is already covered by {covered[repo][1]}'})
+                continue
+            covered[repo] = (charter, charter_repo)
+    repos = []
+    for repo, (charter, source) in covered.items():
+        if repo != source:
+            own = fetch_charter(repo)
+            if own is not None:
+                # A repo's own charter replaces the fleet charter for that repo.
+                charter, source = parse_charter(own, repo), repo
+        repos.append(observe_repo(repo, charter, source, state, config, now))
+    # Longest unserved first, so a wake that a limit cuts short does not starve the same repos.
+    repos.sort(key=lambda entry: entry.get('last_served') or '')
+    return {
+        'now': now.isoformat(timespec='seconds'),
+        'budget': {key: config[key] for key in ('max_runs', 'max_runs_per_repo', 'max_audits', 'window', 'respect_quota')},
+        'report': str(state_path().parent / 'maintain-wakes' / f'{now.astimezone():%Y-%m-%d-%H%M}.md'),
+        'errors': errors,
+        'repos': repos,
+    }
+
+
+def in_window(window, now):
+    """Whether `now` lies in the `[start, end]` window of local clock times. No window means always."""
+    if not window:
+        return True
+    start, end = (datetime.time.fromisoformat(value) for value in window)
+    clock = now.astimezone().time()
+    return start <= clock < end if start <= end else clock >= start or clock < end
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command')
+    commands.add_parser('observe').add_argument('--look', action='store_true')
+    commands.add_parser('window')
+    record = commands.add_parser('record')
+    record.add_argument('--served', nargs='+', metavar='REPO')
+    record.add_argument('--audit', nargs=3, metavar=('KIND', 'REPO', 'SHA'))
+    args = parser.parse_args(argv)
+    config, state = load_config(), load_state()
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    if args.command == 'window':
+        allowed = in_window(config['window'], now)
+        print('new work may start' if allowed else f'outside the window {config["window"]}: start nothing new')
+        return 0 if allowed else 1
+    if args.command == 'record':
+        for repo in args.served or []:
+            state['served'][repo] = now.isoformat(timespec='seconds')
+        if args.audit:
+            kind, repo, sha = args.audit
+            if kind not in ('improve', 'architecture'):
+                parser.error(f'unknown audit kind {kind}')
+            state['audits'].setdefault(repo, {})[kind] = {'sha': sha, 'date': now.isoformat(timespec='seconds')}
+        save_state(state)
+        return 0
+    if not config['charters']:
+        raise SystemExit(f'{config_path()}: [maintain] charters lists no repo')
+    look = getattr(args, 'look', False)
+    workspace = Path(config['workspace']).expanduser().resolve()
+    if not look and Path.cwd().resolve() != workspace:
+        raise SystemExit(f'not a wake: wakes run only in the maintain workspace, {workspace}')
+    result = observe(config, state, now)
+    if not look:
+        save_state(state)
+    json.dump(result, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

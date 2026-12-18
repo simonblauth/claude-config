@@ -538,10 +538,11 @@ def machine_config() -> dict:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{path}: {e}") from e
-    unknown = set(data) - {"review", "vars", "vault", "hooks", "sources", "models"}
+    # The maintain skill's observe script reads [maintain] and checks its keys itself.
+    unknown = set(data) - {"review", "vars", "vault", "hooks", "sources", "models", "maintain"}
     if unknown:
         raise ValueError(f"{path}: unknown key(s) {', '.join(sorted(unknown))}")
-    for key in ("review", "vars", "vault", "hooks"):
+    for key in ("review", "vars", "vault", "hooks", "maintain"):
         if not isinstance(data.get(key, {}), dict):
             raise ValueError(f"{path}: {key} is a table, [{key}]")
     if not isinstance(data.get("sources", []), list) or not all(isinstance(s, dict) for s in data.get("sources", [])):

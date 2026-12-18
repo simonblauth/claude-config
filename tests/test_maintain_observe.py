@@ -1,0 +1,295 @@
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parent.parent / 'skills' / 'maintain' / 'scripts' / 'observe.py'
+
+# A stand-in for `gh`: answers each call from a JSON table keyed by the joined arguments.
+FAKE_GH = '''#!/usr/bin/env python3
+import json, os, sys
+table = json.load(open(os.environ['FAKE_GH']))
+key = ' '.join(sys.argv[1:])
+if key not in table:
+    sys.stderr.write('no answer for: ' + key + chr(10))
+    sys.exit(1)
+answer = table[key]
+sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
+'''
+
+RAW = '-H Accept: application/vnd.github.raw'
+PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'
+LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
+
+FLEET = '''# Maintaining the fleet
+
+## Scope
+Owner: @ada
+Requesters: anyone with access
+- acme/parser
+- acme/units
+
+## Autonomy
+merge
+- acme/units: shadow
+'''
+
+
+def issue(number, labels=(), login='ada', association='OWNER', body='', comments=0, assignees=()):
+    return {
+        'number': number, 'title': f'issue {number}', 'labels': [{'name': name} for name in labels],
+        'user': {'login': login}, 'author_association': association, 'body': body, 'comments': comments,
+        'assignees': list(assignees),
+    }
+
+
+def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False):
+    return {
+        'number': number, 'title': f'pr {number}', 'isDraft': draft, 'labels': [{'name': name} for name in labels],
+        'baseRefName': base, 'headRefName': f'branch-{number}', 'body': body, 'isCrossRepository': fork,
+    }
+
+
+class ObserveTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        fake = self.base / 'bin' / 'gh'
+        fake.parent.mkdir()
+        fake.write_text(FAKE_GH.replace('#!/usr/bin/env python3', f'#!{sys.executable}'))
+        fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+        self.table = {'api user --jq .login': 'ada\n'}
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', FLEET)
+
+    def config(self, body):
+        path = self.base / 'config' / 'claude-config' / 'config.toml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.workspace = self.base / 'maintain'
+        self.workspace.mkdir(exist_ok=True)
+        path.write_text(f'[maintain]\nworkspace = "{self.workspace}"\n{body}\n')
+
+    def answer(self, charter_repo, charter):
+        self.table[f'api repos/{charter_repo}/contents/MAINTAINING.md {RAW}'] = charter
+
+    def repo(self, name, prs=(), issues=(), head='h1', archived=False):
+        self.table[f'api repos/{name} --jq {{branch: .default_branch, archived: .archived}}'] = {
+            'branch': 'main', 'archived': archived}
+        self.table[f'api repos/{name}/commits/main --jq .sha'] = head + '\n'
+        self.table[f'pr list -R {name} --state open --limit 100 --json {PR_FIELDS}'] = list(prs)
+        self.table[f'api repos/{name}/issues?state=open&per_page=100 --paginate --slurp'] = [list(issues)]
+
+    def state(self):
+        return json.loads((self.base / 'state' / 'claude-config' / 'maintain.json').read_text())
+
+    def run_script(self, *args, check=True, cwd=None):
+        (self.base / 'gh.json').write_text(json.dumps(self.table))
+        env = {
+            **os.environ, 'PATH': f'{self.base / "bin"}{os.pathsep}{os.environ["PATH"]}',
+            'FAKE_GH': str(self.base / 'gh.json'), 'XDG_CONFIG_HOME': str(self.base / 'config'),
+            'XDG_STATE_HOME': str(self.base / 'state'),
+        }
+        out = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env,
+                             cwd=cwd or self.workspace)
+        if check:
+            self.assertEqual(out.returncode, 0, out.stderr)
+        return out
+
+    def observe(self):
+        result = json.loads(self.run_script().stdout)
+        return result, {entry['repo']: entry for entry in result['repos']}
+
+    def test_fleet_charter_covers_its_repos_with_per_repo_autonomy(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual(set(repos), {'acme/parser', 'acme/units'})
+        self.assertEqual(repos['acme/parser']['autonomy'], 'merge')
+        self.assertEqual(repos['acme/units']['autonomy'], 'shadow')
+        self.assertEqual(repos['acme/parser']['charter'], 'acme/maintaining')
+        self.assertEqual(repos['acme/parser']['owner'], 'ada')
+
+    def test_own_charter_replaces_the_fleet_charter(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.answer('acme/parser', '## Scope\nOwner: grace\n\n## Autonomy\nshadow\n')
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['charter'], 'acme/parser')
+        self.assertEqual(repos['acme/parser']['owner'], 'grace')
+        self.assertEqual(repos['acme/parser']['autonomy'], 'shadow')
+        self.assertEqual(repos['acme/parser']['requesters'], 'owner')
+
+    def test_charter_without_a_repo_list_covers_its_own_repo(self):
+        self.config('charters = ["acme/solo"]')
+        self.answer('acme/solo', '## Scope\nOwner: ada\nThis repo only.\n\n## Autonomy\n`merge`\n')
+        self.repo('acme/solo')
+        _, repos = self.observe()
+        self.assertEqual(list(repos), ['acme/solo'])
+        self.assertEqual(repos['acme/solo']['autonomy'], 'merge')
+
+    def test_missing_charter_is_an_error_and_covers_nothing(self):
+        self.config('charters = ["acme/gone"]')
+        result, repos = self.observe()
+        self.assertEqual(repos, {})
+        self.assertEqual(result['errors'][0]['charter'], 'acme/gone')
+
+    def test_issues_are_sorted_by_pipeline_state(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', issues=[
+            issue(1), issue(2, ['needs-triage']), issue(3, ['ready-for-agent']),
+            issue(4, ['ready-for-agent'], assignees=[{'login': 'ada'}]), issue(5, ['ready-for-agent', 'agent:claimed']),
+            issue(6, ['ready-for-human']), issue(7, ['needs-info'], comments=2), issue(8, ['needs-info'], comments=1),
+            issue(9, ['bug']), {**issue(10), 'pull_request': {}},
+        ])
+        self.table['api repos/acme/parser/issues/7/comments?per_page=100 --jq .[-1].body // ""'] = 'It happens on 3.12.\n'
+        self.table['api repos/acme/parser/issues/8/comments?per_page=100 --jq .[-1].body // ""'] = (
+            '> *Claude (fable) on behalf of Ada, running triage.*\n\nWhich version?\n')
+        _, repos = self.observe()
+        numbers = {key: [entry['number'] for entry in value] for key, value in repos['acme/parser']['issues'].items()}
+        self.assertEqual(numbers, {
+            'untriaged': [1, 2, 9], 'replied': [7], 'ready': [3], 'claimed': [5],
+            'waiting_on_owner': [6], 'waiting_on_reporter': [8],
+        })
+
+    def test_requesters_rule_decides_whose_issue_counts(self):
+        people = [issue(1, login='ada', association='NONE'), issue(2, login='bob', association='MEMBER'),
+                  issue(3, login='cy', association='CONTRIBUTOR'), issue(4, login='mallory', association='NONE')]
+        expected = {'owner': [1], 'anyone with access': [1, 2], 'contributors': [1, 2, 3], 'cy, @mallory': [1, 3, 4]}
+        for rule, requesters in expected.items():
+            with self.subTest(rule=rule):
+                self.answer('acme/maintaining', FLEET.replace('anyone with access', rule))
+                self.repo('acme/parser', issues=people)
+                self.repo('acme/units')
+                _, repos = self.observe()
+                got = [entry['number'] for entry in repos['acme/parser']['issues']['untriaged'] if entry['requester']]
+                self.assertEqual(got, requesters)
+
+    def test_pull_requests_carry_what_the_gate_filters_on(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', prs=[
+            pull(1), pull(2, body='By hand.'), pull(3, fork=True), pull(4, base='branch-1'),
+            pull(5, labels=['hold', 'ready-for-human'], draft=True),
+        ])
+        _, repos = self.observe()
+        prs = {pr['number']: pr for pr in repos['acme/parser']['pull_requests']}
+        self.assertEqual([number for number, pr in prs.items() if pr['agent']], [1, 4, 5])
+        self.assertTrue(prs[4]['stacked'])
+        self.assertFalse(prs[1]['stacked'])
+        self.assertTrue(prs[5]['hold'] and prs[5]['draft'] and prs[5]['escalated'])
+
+    def test_first_improve_audit_is_due_and_architecture_starts_a_baseline(self):
+        self.repo('acme/parser')
+        self.repo('acme/units', prs=[pull(1)])
+        _, repos = self.observe()
+        self.assertTrue(repos['acme/parser']['audits']['improve']['due'])
+        self.assertFalse(repos['acme/parser']['audits']['architecture']['due'])
+        self.assertFalse(repos['acme/units']['audits']['improve']['due'])
+        self.assertIn('pull requests', repos['acme/units']['audits']['improve']['reason'])
+        self.assertEqual(self.state()['audits']['acme/parser']['architecture']['sha'], 'h1')
+
+    def test_later_audit_waits_for_churn_age_and_a_short_backlog(self):
+        self.config('charters = ["acme/maintaining"]\nimprove_lines = 100\nimprove_days = 0\naudit_backlog = 2')
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h0')
+        self.run_script('record', '--audit', 'improve', 'acme/units', 'h1')
+        compare = 'api repos/acme/parser/compare/h0...h1 --jq [.files[] | .additions + .deletions] | add // 0'
+
+        self.table[compare] = '40\n'
+        _, repos = self.observe()
+        self.assertFalse(repos['acme/parser']['audits']['improve']['due'])
+        self.assertEqual(repos['acme/units']['audits']['improve']['lines'], 0)
+        self.assertTrue(repos['acme/parser']['quiet'])
+
+        self.table[compare] = '400\n'
+        _, repos = self.observe()
+        audit = repos['acme/parser']['audits']['improve']
+        self.assertTrue(audit['due'])
+        self.assertEqual((audit['since'], audit['scope']), ('h0', 'changes'))
+        self.assertFalse(repos['acme/parser']['quiet'])
+
+        self.repo('acme/parser', issues=[issue(1, ['source:improve', 'ready-for-human']),
+                                          issue(2, ['source:architecture', 'ready-for-human'])])
+        _, repos = self.observe()
+        self.assertFalse(repos['acme/parser']['audits']['improve']['due'])
+        self.assertIn('2 audit issues', repos['acme/parser']['audits']['improve']['reason'])
+
+    def test_repos_come_longest_unserved_first(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.run_script('record', '--served', 'acme/parser')
+        result, _ = self.observe()
+        self.assertEqual([entry['repo'] for entry in result['repos']], ['acme/units', 'acme/parser'])
+        self.assertIsNone(result['repos'][0]['last_served'])
+
+    def test_archived_and_unreadable_repos_are_reported_not_observed(self):
+        self.repo('acme/parser', archived=True)
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['error'], 'archived')
+        self.assertEqual(repos['acme/units']['error'], 'cannot read the repo')
+
+    def test_window_wraps_midnight_and_reports_by_exit_code(self):
+        self.config('charters = ["acme/maintaining"]\nwindow = ["00:00", "23:59:59.999999"]')
+        self.assertEqual(self.run_script('window').returncode, 0)
+        self.config('charters = ["acme/maintaining"]\nwindow = ["00:00", "00:00"]')
+        self.assertEqual(self.run_script('window', check=False).returncode, 1)
+        self.config('charters = ["acme/maintaining"]')
+        self.assertEqual(self.run_script('window').returncode, 0)
+
+    def test_only_the_maintain_workspace_counts_as_a_wake(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        out = self.run_script(check=False, cwd=self.base)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn('not a wake', out.stderr)
+        self.assertEqual(out.stdout, '')
+        self.assertFalse((self.base / 'state').exists())
+
+    def test_look_observes_from_anywhere_and_keeps_no_state(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        result = json.loads(self.run_script('observe', '--look', cwd=self.base).stdout)
+        self.assertEqual(len(result['repos']), 2)
+        self.assertFalse((self.base / 'state').exists())
+        self.assertTrue(result['report'].startswith(str(self.base / 'state' / 'claude-config' / 'maintain-wakes')))
+
+    def test_a_failing_gh_stops_the_observation(self):
+        del self.table['api user --jq .login']
+        out = self.run_script(check=False)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn('gh auth status', out.stderr)
+
+    def test_unknown_config_key_is_refused(self):
+        self.config('charters = ["acme/maintaining"]\nmax_run = 3')
+        out = self.run_script(check=False)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn('max_run', out.stderr)
+
+
+class WindowTests(unittest.TestCase):
+    def test_in_window(self):
+        import datetime
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('observe', SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        def at(clock):
+            return datetime.datetime.combine(datetime.date(2026, 1, 5), datetime.time.fromisoformat(clock)).astimezone()
+
+        self.assertTrue(module.in_window(['19:00', '05:00'], at('23:30')))
+        self.assertTrue(module.in_window(['19:00', '05:00'], at('04:59')))
+        self.assertFalse(module.in_window(['19:00', '05:00'], at('05:00')))
+        self.assertFalse(module.in_window(['19:00', '05:00'], at('12:00')))
+        self.assertTrue(module.in_window(['09:00', '17:00'], at('12:00')))
+        self.assertTrue(module.in_window(None, at('12:00')))
+
+
+if __name__ == '__main__':
+    unittest.main()
