@@ -56,7 +56,7 @@ Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-archite
 
 ## 6. Report
 
-Run `observe record --served <repo>...` for every repo that has nothing under "Left for the next wake", quiet ones included. Then write the report to the observation's `report` path and print it:
+Run `observe record --served <repo>...` for every repo that has no `error` and nothing under "Left for the next wake", quiet ones included. Then write the report to the observation's `report` path and print it:
 
 1. **Needs you:** each escalation as a question with its link, the options with their cost, and your recommendation. Each report handed to the owner, each `error`, each repo dispatch refused. Nothing else goes here.
 2. **Changelog:** per repo, one line per merged pull request: its link and what changed for a user of the repo.

@@ -15,9 +15,12 @@ import json, os, sys
 table = json.load(open(os.environ['FAKE_GH']))
 key = ' '.join(sys.argv[1:])
 if key not in table:
-    sys.stderr.write('no answer for: ' + key + chr(10))
+    sys.stderr.write('gh: Not Found (HTTP 404): no answer for: ' + key + chr(10))
     sys.exit(1)
 answer = table[key]
+if isinstance(answer, dict) and 'fails' in answer:
+    sys.stderr.write(answer['fails'] + chr(10))
+    sys.exit(1)
 sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
 '''
 
@@ -96,6 +99,10 @@ class ObserveTests(unittest.TestCase):
         self.table[f'pr list -R {name} --state open --limit 1000 --json {PR_FIELDS}'] = list(prs)
         self.table[f'api repos/{name}/issues?state=open&per_page=100 --paginate --slurp'] = [list(issues)]
 
+    def nothing_written(self, name, number):
+        for path in (COMMENTS, REVIEWS, INLINE):
+            self.table[path.format(name, number)] = [[]]
+
     def state(self):
         return json.loads((self.base / 'state' / 'claude-config' / 'maintain.json').read_text())
 
@@ -164,6 +171,22 @@ class ObserveTests(unittest.TestCase):
                 self.assertIn('does not list acme/parser', error['error'])
                 self.assertEqual(repos['acme/units']['charter'], 'acme/maintaining')
                 self.assertEqual('acme/cli' in repos, 'acme/parser' in charters)
+
+    def test_an_own_charter_that_cannot_be_read_is_an_error_not_an_absent_charter(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.answer('acme/parser', {'fails': 'gh: Bad Gateway (HTTP 502)'})
+        result, repos = self.observe()
+        self.assertEqual(set(repos), {'acme/units'})
+        [error] = result['errors']
+        self.assertEqual(error['charter'], 'acme/parser')
+        self.assertIn('HTTP 502', error['error'])
+
+    def test_a_configured_charter_that_cannot_be_read_says_why(self):
+        self.answer('acme/maintaining', {'fails': 'gh: Bad Gateway (HTTP 502)'})
+        result, repos = self.observe()
+        self.assertEqual(repos, {})
+        self.assertIn('HTTP 502', result['errors'][0]['error'])
 
     def test_two_shared_charters_listing_one_repo_is_an_error(self):
         self.config('charters = ["acme/maintaining", "acme/other"]')
@@ -284,6 +307,7 @@ class ObserveTests(unittest.TestCase):
             pull(1), pull(2, body='By hand.'), pull(3, fork=True), pull(4, base='branch-1'),
             pull(5, labels=['hold', 'ready-for-human'], draft=True),
         ])
+        self.nothing_written('acme/parser', 5)
         _, repos = self.observe()
         prs = {pr['number']: pr for pr in repos['acme/parser']['pull_requests']}
         self.assertEqual([number for number, pr in prs.items() if pr['agent']], [1, 4, 5])
@@ -331,6 +355,7 @@ class ObserveTests(unittest.TestCase):
     def test_waiting_pull_request_leaves_the_repo_quiet_and_unanswered_ones_do_not(self):
         self.repo('acme/units')
         self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human']), pull(3)])
+        self.nothing_written('acme/parser', 1)
         self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
         _, repos = self.observe()
         self.assertFalse(repos['acme/parser']['quiet'])
@@ -411,6 +436,22 @@ class ObserveTests(unittest.TestCase):
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['error'], 'archived')
         self.assertEqual(repos['acme/units']['error'], 'cannot read the repo')
+
+    def test_a_read_that_fails_is_an_error_for_its_repo_not_an_empty_answer(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human'])])
+        self.nothing_written('acme/parser', 1)
+        failing = ['api repos/acme/parser/issues?state=open&per_page=100 --paginate --slurp',
+                   f'pr list -R acme/parser --state open --limit 1000 --json {PR_FIELDS}',
+                   'api repos/acme/parser/commits/main --jq .sha', REVIEWS.format('acme/parser', 1)]
+        for call in failing:
+            with self.subTest(call=call):
+                kept, self.table[call] = self.table[call], {'fails': 'gh: API rate limit exceeded (HTTP 403)'}
+                _, repos = self.observe()
+                self.assertIn('HTTP 403', repos['acme/parser']['error'])
+                self.assertNotIn('quiet', repos['acme/parser'])
+                self.assertNotIn('error', repos['acme/units'])
+                self.table[call] = kept
 
     def test_window_wraps_midnight_and_reports_by_exit_code(self):
         self.config('charters = ["acme/maintaining"]\nwindow = ["00:00", "23:59:59.999999"]')
