@@ -326,6 +326,10 @@ def observe(config, state, now):
             own = fetch_charter(repo)
             if own is not None:
                 charter, source = parse_charter(own, repo), repo
+        if same(repo) not in map(same, charter['repos']):
+            # Every observed repo is named by the Scope of the charter that governs it.
+            errors.append({'charter': source, 'error': f'its Scope does not list {repo}, so no charter governs {repo}'})
+            continue
         repos.append(observe_repo(repo, charter, source, state, config, now))
     # Longest unserved first, so a wake that a limit cuts short does not starve the same repos.
     repos.sort(key=lambda entry: entry.get('last_served') or '')

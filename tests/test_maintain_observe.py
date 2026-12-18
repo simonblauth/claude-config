@@ -149,7 +149,7 @@ class ObserveTests(unittest.TestCase):
                 self.assertEqual(repos['acme/parser']['charter'], 'acme/parser')
                 self.assertEqual(repos['acme/units']['charter'], 'acme/maintaining')
 
-    def test_own_charter_governs_its_repo_also_when_its_list_leaves_the_repo_out(self):
+    def test_own_charter_whose_list_leaves_its_repo_out_is_an_error(self):
         own = '## Scope\nOwner: grace\n- acme/cli\n\n## Autonomy\nshadow\n'
         for charters in ('["acme/maintaining", "acme/parser"]', '["acme/parser", "acme/maintaining"]', '["acme/maintaining"]'):
             with self.subTest(charters=charters):
@@ -158,9 +158,10 @@ class ObserveTests(unittest.TestCase):
                 for name in ('acme/parser', 'acme/units', 'acme/cli'):
                     self.repo(name)
                 result, repos = self.observe()
-                self.assertEqual(result['errors'], [])
-                self.assertEqual(repos['acme/parser']['charter'], 'acme/parser')
-                self.assertEqual(repos['acme/parser']['owner'], 'grace')
+                self.assertNotIn('acme/parser', repos)
+                [error] = result['errors']
+                self.assertEqual(error['charter'], 'acme/parser')
+                self.assertIn('does not list acme/parser', error['error'])
                 self.assertEqual(repos['acme/units']['charter'], 'acme/maintaining')
                 self.assertEqual('acme/cli' in repos, 'acme/parser' in charters)
 
