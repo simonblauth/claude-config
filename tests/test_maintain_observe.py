@@ -379,8 +379,9 @@ class ObserveTests(unittest.TestCase):
         _, repos = self.observe()
         return {pr['number']: pr['next'] for pr in repos['acme/parser']['pull_requests']}, repos['acme/parser']
 
-    def verdict(self, pr, kind):
+    def verdict(self, pr, kind, below=()):
         self.table[f'pr view {pr["number"]} -R Acme/Parser --json headRefOid,baseRefName'] = pr
+        self.table[f'pr list -R Acme/Parser --state open --head {pr["baseRefName"]} --json number'] = list(below)
         self.run_script('record', '--verdict', 'Acme/Parser', str(pr['number']), kind)
 
     def test_what_comes_next_for_a_pull_request_without_a_record(self):
@@ -393,7 +394,7 @@ class ObserveTests(unittest.TestCase):
         self.nothing_written('acme/parser', 1)
         below, stacked = pull(1, labels=['ready-for-human']), pull(2, base='branch-1')
         self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
-        self.verdict(stacked, 'ready')
+        self.verdict(stacked, 'ready', below=[below])
         nexts, repo = self.nexts(below, stacked)
         self.assertEqual(nexts, {1: 'wait-owner', 2: 'wait-below'})
         self.assertTrue(repo['quiet'])
@@ -402,13 +403,24 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(repo['quiet'])
 
     def test_a_merged_lower_pull_request_is_remembered_after_github_moves_the_base(self):
-        self.verdict(pull(2, base='branch-1'), 'ready')
+        self.verdict(pull(2, base='branch-1'), 'ready', below=[pull(1)])
         for moved in (pull(2), pull(2, sha='pushed')):
             with self.subTest(moved=moved):
                 nexts, _ = self.nexts(moved)
                 self.assertEqual(nexts, {2: 'unstack'})
         self.verdict(pull(2), 'sent-back')
         self.assertEqual(self.nexts(pull(2))[0], {2: 'rerun'})
+
+    def test_a_lower_pull_request_closed_without_a_merge_is_handled_once(self):
+        stacked = pull(2, base='branch-1')
+        self.verdict(stacked, 'ready', below=[pull(1)])
+        self.assertEqual(self.nexts(stacked)[0], {2: 'unstack'})
+        expected = {'escalated': 'wait-owner', 'ready': 'wait-owner', 'sent-back': 'rerun'}
+        for kind, then in expected.items():
+            with self.subTest(kind=kind):
+                self.verdict(stacked, kind)
+                self.assertEqual(self.nexts(stacked)[0], {2: then})
+                self.assertEqual(self.nexts(pull(2, base='branch-1', sha='pushed'))[0], {2: 'gate'})
 
     def test_a_sent_back_pull_request_takes_a_rerun_until_a_commit_arrives(self):
         self.verdict(pull(1), 'sent-back')

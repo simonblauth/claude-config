@@ -23,7 +23,7 @@ For each repo, take every pull request the observation marks `agent` by its `nex
 | `next` | What you do |
 |---|---|
 | `gate` | Decide it by [GATE.md](GATE.md). |
-| `wait-owner` | It carries your question and the owner has not answered. Write nothing on it. It goes under "Needs you" with a link to the question it already has. |
+| `wait-owner` | It waits on the owner: it carries your question unanswered, or the pull request below it was closed and your comment already says so. Write nothing on it. It goes under "Needs you" with a link to the comment it already has. |
 | `answered` | The owner answered your question, in a comment or a review. Read the answer and act on it as the owner's decision, quoting it in your comment, and remove `ready-for-human`. An answer that leaves the question open is asked again once. |
 | `parked` | It is a draft or carries `hold`. Write nothing on it. |
 | `wait-below` | It is stacked, carries your verdict, and the pull request below it is still open. Write nothing on it. It goes under "In progress". |

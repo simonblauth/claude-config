@@ -264,11 +264,16 @@ def what_next(pr, record, default_branch, open_heads):
     if pr['escalated']:
         return 'answered'
     below = next((base for base in ((record or {}).get('base'), pr['base']) if base and base != default_branch), None)
-    if below and below not in open_heads:
+    below_gone = bool(below) and below not in open_heads
+    # A verdict recorded on this base after the one below was gone means a wake has dealt with that already.
+    dealt_with = bool(record) and record['base'] == pr['base'] and not record['base_open']
+    if below_gone and not dealt_with:
         return 'unstack'
     if record and record['sha'] == pr['sha']:
         if record['verdict'] == 'sent-back':
             return 'rerun'
+        if below_gone:
+            return 'wait-owner'
         if record['verdict'] == 'ready' and below:
             return 'wait-below'
     return 'gate'
@@ -455,10 +460,12 @@ def main(argv=None):
                 parser.error(f'unknown verdict {kind}: one of {", ".join(VERDICTS)}')
             try:
                 pr = gh_json('pr', 'view', number, '-R', repo, '--json', 'headRefOid,baseRefName')
+                below = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--head', pr['baseRefName'],
+                                '--json', 'number')
             except ReadFailed as failure:
                 raise SystemExit(f'cannot read {repo}#{number}, so nothing is recorded: {failure}')
             state['verdicts'].setdefault(same(repo), {})[str(int(number))] = {
-                'verdict': kind, 'sha': pr['headRefOid'], 'base': pr['baseRefName']}
+                'verdict': kind, 'sha': pr['headRefOid'], 'base': pr['baseRefName'], 'base_open': bool(below)}
         save_state(state)
         return 0
     if not config['charters']:
