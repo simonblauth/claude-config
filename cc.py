@@ -26,6 +26,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -423,7 +424,7 @@ EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
            "codex": ("low", "medium", "high", "xhigh", "max", "ultra")}
 CLAUDE_MODELS = ("opus", "sonnet", "haiku", "fable")
 # Codex's model ids differ between accounts, so its built-ins use `default`: the model in Codex's own config.
-BUILT_IN_MODELS = {
+BUILT_IN_MODELS: dict[str, dict] = {
     "claude": {
         "min_effort": "medium", "max_effort": "xhigh",
         "limits": {"haiku": {"max_effort": "medium"}},
@@ -749,7 +750,7 @@ def fill_skill_models(text: str, tasks: dict) -> str:
     return SKILL_MODEL.sub(fill, text)
 
 
-def skill_files(target: str, checkouts: list[tuple[dict, Path]] = ()) -> dict[str, bytes]:
+def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dict[str, bytes]:
     """This repo's skills with their compat patches and the policy filled in, then each source's picks as
     they are."""
     out = {}

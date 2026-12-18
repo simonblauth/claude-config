@@ -41,6 +41,7 @@ class TemplateTests(unittest.TestCase):
     def test_example_daily_note_exports_every_section(self):
         rules = (self.vault / 'CLAUDE.md').read_text()
         daily = re.search(r'```markdown\n(# (\d{4}-\d{2}-\d{2})\n.*?)```', rules, re.S)
+        assert daily is not None, 'the vault rules lost their example daily note'
         files = {
             f'daily/{daily.group(2)}.md': daily.group(1),
             'projects/parser-rewrite.md': note('project', 'Parser rewrite', 'status: active\nfocus: now\n',
