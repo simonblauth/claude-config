@@ -89,6 +89,10 @@ inputs = ["calendar", "github"]  # outside inputs the vault brief and wrap read
 [hooks]
 usage_limit_continue = true     # opt-in Claude hooks, off by default
 
+[maintain]
+charters = ["<owner>/<repo>"]   # repos whose MAINTAINING.md the scheduled maintainer agent works from
+window = ["19:00", "05:00"]     # optional: wakes start new work only between these local times
+
 [models.claude]
 min_effort = "medium"             # no choice goes below this ...
 max_effort = "xhigh"              # ... or above this, which also caps Claude's maxEffortLevel
@@ -124,6 +128,15 @@ skills = ["some-skill", "another-skill"]
   install as they are, without this repo's patches.
 - `[vault] inputs` lists the outside inputs the vault `brief` and `wrap` read on
   this machine. The vault template's `vault-rules.md` names the inputs they know.
+- `[maintain]` configures the scheduled wakes of the `maintain` skill. `charters` is
+  required. The other keys and their defaults: `workspace` (`~/workspaces/maintain`, the
+  only directory a wake runs in), `max_runs` (4 implementer runs per wake),
+  `max_runs_per_repo` (2), `max_audits` (1), `window` (none: any time),
+  `respect_quota` (`true`: a wake starts nothing new once the session's usage status
+  is past `allowed`), `improve_lines` (1500 changed lines) and `improve_days` (14)
+  before the next `improve` audit of a repo, `architecture_lines` (5000) and
+  `architecture_days` (60) for an architecture review, and `audit_backlog` (3 open
+  audit issues hold further audits back).
 - `[hooks]` turns on Claude hooks that most machines don't need. Each
   installs into `settings.json` only when set to `true`. The one hook so far is
   `usage_limit_continue`, described under [Install and check](#install-and-check).

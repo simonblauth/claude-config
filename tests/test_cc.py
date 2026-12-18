@@ -354,6 +354,10 @@ class MachineConfigTests(InstallBase):
         self.configure('[vault]\ninputs = ["calendar", "github"]\n')
         self.assertEqual(cc.machine_config()['vault'], {'inputs': ['calendar', 'github']})
 
+    def test_maintain_table_is_accepted(self):
+        self.configure('[maintain]\ncharters = ["acme/maintaining"]\n')
+        self.assertEqual(cc.machine_config()['review'], {})
+
     def test_no_config_adds_nothing(self):
         self.install()
         self.assertNotIn('Default reviewer', (cc.config_dir() / 'CLAUDE.md').read_text())
@@ -375,7 +379,7 @@ class MachineConfigTests(InstallBase):
                      'vars = ["a"]\n', 'review = "codex"\n', 'vault = "x"\n', 'sources = {repo = "x"}\n',
                      '[[sources]]\nrepo = "x"\nref = 1\nskills = "all"\n',
                      '[[sources]]\nrepo = "x"\nrules = []\nskills = []\n',
-                     'hooks = true\n', '[hooks]\nusage_limit_continue = "yes"\n', '[hooks]\nother = true\n'):
+                     'hooks = true\n', 'maintain = "x"\n', '[hooks]\nusage_limit_continue = "yes"\n', '[hooks]\nother = true\n'):
             with self.subTest(text=text):
                 self.configure(text)
                 with self.assertRaisesRegex(ValueError, 'config.toml'):

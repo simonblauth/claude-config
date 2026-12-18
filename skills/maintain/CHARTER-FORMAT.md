@@ -1,6 +1,6 @@
 # Charter format
 
-`MAINTAINING.md` is eight sections in this order, under these headings, in 80 lines or fewer. A section with nothing to say holds the word `none`. Outside `Direction`, every entry is one line that a maintainer agent can check against a pull request: a path, a command, a kind of change, or a decision.
+`MAINTAINING.md` is eight sections in this order, under these headings, in 80 lines or fewer. A charter that covers several repos may take 150. A section with nothing to say holds the word `none`. Outside `Direction`, every entry is one line that a maintainer agent can check against a pull request: a path, a command, a kind of change, or a decision.
 
 The charter covers pull requests. A rule about work that never becomes one, such as a commit the owner makes directly, stays where the repo already keeps it.
 
@@ -13,8 +13,10 @@ The charter answers one question per section. Text that answers a different ques
 
 ## Scope
 Owner: <the person the maintainer agent escalates to, as a forge login>
-<The repos this charter covers. For repos that release together: each one,
-and the order their pull requests merge in.>
+Requesters: <whose issues count as requests: `owner`, `contributors`,
+`anyone with access`, or logins separated by commas>
+- <owner/repo, one line per repo this charter covers>
+<For repos that release together: the order their pull requests merge in.>
 
 ## Direction
 <Two to four sentences: what the project is for and who relies on it.>
@@ -49,7 +51,7 @@ ADRs: <the directory, or "none">
 
 | Section | The maintainer agent uses it to | Source |
 |---|---|---|
-| Scope | know which pull requests are its own, and the merge order across coupled repos | the repos' release setup |
+| Scope | know which repos and pull requests are its own, whose issues it works as requests, and the merge order across coupled repos | the owner's words, the repos' release setup |
 | Direction | reject a change that grows the project where the owner does not want it | the owner's words |
 | Guarantees | spot a change that weakens a promise, and know which promises no test defends | the owner's words, tests |
 | What green means | know how far a passing run can be trusted, and where to read instead | CI config, test commands you ran |
@@ -64,4 +66,6 @@ ADRs: <the directory, or "none">
 - **Every maintainer agent escalates a change to the charter, an ADR, a CI workflow or an agent instruction file.** An agent instruction file is one a runtime loads to work on this repo, such as `AGENTS.md`, `CLAUDE.md` or a file under `.claude/`. Instructions the repo ships as its product, such as a skill it distributes, are ordinary content. `Critical paths` lists what this repo adds.
 - **A command nothing runs automatically is still green's definition.** Mark it `run by: the maintainer agent`. A test that is skipped where the charter was written goes under `Not covered`.
 - **The charter sets ground rules, not a list of what may merge.** Outside `Critical paths`, the maintainer agent judges each pull request against the other sections. A new charter starts with `Autonomy` at `shadow`, and only the owner changes it to `merge`.
+- **A charter may cover several repos.** `Scope` lists each as `- owner/repo`, with no patterns: the list is the on-switch. An entry in any other section holds for every listed repo unless it starts with one repo's name, as in `- owner/repo: shadow` under `Autonomy`. A repo's own `MAINTAINING.md` replaces the shared charter for that repo. A charter with no list covers the repo it lives in; one with a list covers its own repo only when the list names it.
+- **`Requesters` separates requests from reports.** An issue from a requester is something the owner's side asked for. An issue from anyone else is a report: it gets worked only as a fix to behaviour the repo already promises. Without the line, only the owner is a requester. `contributors` adds everyone with access and everyone with a merged commit.
 - **`Not covered` is required.** A repo whose checks cover everything it promises is rare. Name at least the guarantees marked `checked by: nothing`.

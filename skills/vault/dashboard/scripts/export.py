@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""Export a vault's projects, tasks, log and daily notes as JSON row files.
+"""Export a vault's projects, tasks, log, daily notes and maintainer notes as JSON row files.
 
 Usage: export.py VAULT OUT_DIR
 
-Writes vault-projects.json, vault-tasks.json, vault-log.json and vault-days.json
-to OUT_DIR, one array of row objects each, and prints one `name rows` line per file.
+Writes vault-projects.json, vault-tasks.json, vault-log.json, vault-days.json and
+vault-maintainers.json to OUT_DIR, one array of row objects each, and prints one `name rows` line per file.
 Text is plain: [[links]] become note titles, and markdown emphasis is dropped,
 so the dashboard can show it with textContent.
 """
@@ -29,6 +29,8 @@ NUMBERED = re.compile(r"^\d+\. (.*)$")
 PLAN = re.compile(r"^(\[x\] )?\[\[([^\]|#]+)[^\]]*\]\]: (.*)$")
 
 
+REF = re.compile(r"^(?:\[([^\]]+)\]\((https://[^)\s]+)\)|(\S+?)):\s+(.*)$")
+MAINTAINER_KINDS = ("merged", "sent-back", "escalated", "filed", "audited")
 PART = re.compile(r"(?:^|[.!?]\s+)([^.!?]+):$")
 
 
@@ -223,12 +225,49 @@ def export_day(vault, path):
     return rows
 
 
+def export_maintainer(vault, path):
+    """One summary row per maintainer note, then one row per line of its three sections."""
+    fm, body = frontmatter(path.read_text(encoding="utf-8"))
+    sec, slug, rows = sections(body), path.stem, []
+
+    def add(section, date="", kind="", ref="", url="", text=""):
+        rows.append({
+            "id": f"{slug}-{len(rows)}",
+            "maintainer": slug,
+            "title": str(fm.get("title", slug)),
+            "section": section,
+            "status": fm.get("status", ""),
+            "charter": fm.get("charter", ""),
+            "last_wake": str(fm.get("last_wake") or ""),
+            "date": date,
+            "kind": kind,
+            "ref": ref,
+            "url": url,
+            "text": vault.plain(text),
+        })
+
+    add("summary")
+    for name, section in (("Needs you", "needs"), ("Repos", "repo")):
+        for line in sec.get(name, "").splitlines():
+            m = REF.match(line[2:]) if line.startswith("- ") else None
+            if m:
+                add(section, ref=m.group(1) or m.group(3), url=m.group(2) or "", text=m.group(4))
+    for line in sec.get("Log", "").splitlines():
+        entry = LOG.match(line)
+        kind, _, rest = entry.group(2).partition(" ") if entry else ("", "", "")
+        m = REF.match(rest) if kind in MAINTAINER_KINDS else None
+        if m:
+            add("log", date=entry.group(1), kind=kind, ref=m.group(1) or m.group(3), url=m.group(2) or "", text=m.group(4))
+    return rows
+
+
 def main(vault_dir, out_dir):
     vault = Vault(vault_dir)
     projects, tasks, log = export_projects(vault)
     days = [row for path in sorted((vault_dir / "daily").glob("*.md")) for row in export_day(vault, path)]
+    maintainers = [row for path in sorted((vault_dir / "maintainers").glob("*.md")) for row in export_maintainer(vault, path)]
     out_dir.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("projects", projects), ("tasks", tasks), ("log", log), ("days", days)):
+    for name, rows in (("projects", projects), ("tasks", tasks), ("log", log), ("days", days), ("maintainers", maintainers)):
         (out_dir / f"vault-{name}.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         print(name, len(rows))
 

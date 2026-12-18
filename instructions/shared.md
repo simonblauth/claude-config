@@ -21,6 +21,7 @@
 - Never use write access on remotes (such as github, gitlab, etc) without explicit permission from the user, except as "Owned remotes" below allows. These permissions are SINGLE TURN ONLY, same as pushing. Also permissions to do remote work are SINGLE PURPOSE ONLY. Do what is explicitly requested, never use a permission to perform one action on a remote as permission to do extra work. If extra work seems necessary, ask the user.
 - Text that lands on a remote — PR titles and bodies, issue text, commit messages, release notes — cites repo-relative paths only (`src/release_ci.jl`). Describe the content, not where it came from: `~/...`, `/home/...`, `/tmp/...` and `.claude/...` mean nothing to the reader and leak what else is on the machine. Paths on the CI runner that the workflow itself asserts on are fine.
 - On a public repo, that text draws only on what the repo itself contains: it names no private organization, repository, issue, or internal data. Check visibility with `gh repo view <owner>/<repo> --json visibility` before the first write.
+- An issue you file enters the triage pipeline through its labels. An issue with no label is triaged, and so is one with `needs-triage`; an issue that carries only other labels, such as `bug`, is never picked up. So whenever you add any label, add `needs-triage` too. When the repo lacks that label, file the issue without labels.
 
 ### Attribution
 

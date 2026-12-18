@@ -26,5 +26,12 @@
     "name": "vault-days.json",
     "staleAfterHours": 24,
     "schedule": "Re-exported from the vault after each brief and wrap"
+  },
+  "maintainers": {
+    "title": "Maintainer agents",
+    "description": "One summary row per maintainer note, then one row per question that needs the owner, per repo, and per log entry (merged, sent-back, escalated, filed, audited). Exported from maintainers/*.md.",
+    "name": "vault-maintainers.json",
+    "staleAfterHours": 36,
+    "schedule": "Re-exported from the vault after each maintainer wake, brief and wrap"
   }
 }
