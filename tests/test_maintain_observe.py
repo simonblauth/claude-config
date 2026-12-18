@@ -292,13 +292,24 @@ class ObserveTests(unittest.TestCase):
         history = [('c3', '2026-03-01T00:00:00Z', '1.2.0'), ('c2', '2026-02-01T00:00:00Z', '1.2.0'),
                    ('c1', '2026-01-01T00:00:00Z', '1.1.0')]
         merged = [(9, LINE, '2026-03-05T00:00:00Z'), (8, 'by a person', '2026-03-04T00:00:00Z'),
-                  (7, LINE, '2026-02-10T00:00:00Z'), (6, LINE, '2026-02-02T00:00:00Z'),
-                  (5, LINE, '2026-01-15T00:00:00Z')]
-        # Pull request 6 brought the version change and merged a day after its commit was written.
-        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-02T00:00:00Z'}])
+                  (7, LINE, '2026-02-10T00:00:00Z'), (6, LINE, '2026-02-03T00:00:00Z'),
+                  (4, LINE, '2026-02-02T00:00:00Z'), (5, LINE, '2026-01-15T00:00:00Z')]
+        # Pull request 6 brought the version change and merged two days after its commit was written.
+        # Pull request 4 merged in between, so the release holds it.
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
         self.assertFalse(repos['acme/parser']['quiet'])
+        # An open pull request that waits holds the release back, so the repo has nothing a wake can do.
+        self.repo('acme/parser', prs=[pull(11, labels=['ready-for-human'])])
+        self.nothing_written('acme/parser', 11)
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
+        self.assertTrue(repos['acme/parser']['quiet'])
+        self.repo('acme/parser', prs=[pull(12, draft=True)])
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.assertFalse(self.observe()[1]['acme/parser']['quiet'])
         self.assertEqual(repos['acme/units']['unreleased'], [])
         self.assertTrue(repos['acme/units']['quiet'])
 

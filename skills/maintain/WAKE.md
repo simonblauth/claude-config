@@ -63,9 +63,9 @@ Take the repos in the observation's order and each repo's candidates oldest firs
 
 **Batched releases.** In a repo whose entry says `releases: batched`, the "Batched releases" part of [CHAIN.md](CHAIN.md) holds for every run you start, and a wake asks for the release itself:
 
-- The entry's `unreleased` lists your pull requests merged since the repo's version last changed. When it is not empty, and the repo has no candidate and no untriaged issue left, no run working, no audit due, no release issue or release pull request open, and the budget has a run for it, file one issue that asks for the release: the version bump that those pull requests call for, and the changelog where the repo keeps one. Label it `ready-for-agent` and run it as the repo's last candidate. In your question on its pull request, list the merged pull requests it releases.
-- A release this wake could not ask for goes under "Left for the next wake": `unreleased` keeps the repo from being `quiet` until its release is merged.
-- While a release issue or a release pull request is open, the repo takes no further candidate.
+- The entry's `unreleased` lists your pull requests merged since the repo's version last changed. A release takes everything the repo has in flight, so ask for it only when the list is not empty and the repo has no candidate and no untriaged issue left, no run working, no audit due, no release issue open, and no open pull request of yours other than a `parked` one. Then, when the budget has a run for it, file one issue that asks for the release: the version bump that those pull requests call for, and the changelog where the repo keeps one. Label it `ready-for-agent` and run it as the repo's last candidate. In your question on its pull request, list the merged pull requests it releases.
+- A release that only the budget held back goes under "Left for the next wake".
+- While a release issue or a release pull request is open, the repo takes no further candidate, and you merge nothing else there: a merge verdict on another pull request is recorded `ready` and waits for the release.
 
 ## 5. Audit
 

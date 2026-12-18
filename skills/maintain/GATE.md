@@ -20,6 +20,7 @@ Steps 2 to 6 run in order, and the first one that yields a verdict ends the gate
 |---|---|
 | A review ran: the pull request has the review summary note, or the run's report has a `REVIEW` line other than `not run` | send back, asking the implementer to run its review step |
 | Every check on the head commit finished and passed | wait while one runs; send back when one failed |
+| Where the charter says `Releases: batched`: the pull request leaves the repo's version alone, unless its issue asks for the release | send back, asking the implementer to take the version bump out |
 | `mergeable` is `MERGEABLE` | read it again after a minute while it is `UNKNOWN`; send back on `CONFLICTING` |
 
 ## 3. Escalate on sight
@@ -29,6 +30,7 @@ Compare the file list with the charter. Escalate without opening code when the p
 - an entry of `Critical paths`. Where the entry names part of a file, read that file's hunk headers to see whether the part is touched.
 - the charter, an ADR, a CI workflow, or an agent instruction file the repo's runtimes load
 - anything an `Open` entry's interim rule sends to the owner
+- the repo's version, where the charter says `Releases: batched`: this is a release pull request
 
 The body, the review note and the file list you already hold ground the question you put to the owner.
 

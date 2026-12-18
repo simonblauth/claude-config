@@ -410,8 +410,10 @@ def observe_repo(repo, charter, source, state, config, now):
     audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
     # Merged work that waits for its release is work: without it a later wake would pass the repo by.
+    # A wake asks for the release only once no pull request of the agent is open, so until then it is none.
     waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
-    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready'] or waits_for_release
+    release_due = waits_for_release and not any(pr['agent'] and not pr['parked'] for pr in prs)
+    work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready'] or release_due
                 or any(audit['due'] for audit in audits.values()))
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
