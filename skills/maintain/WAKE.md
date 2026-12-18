@@ -12,13 +12,16 @@ Every `observe` command below is `uv run --script <this skill's directory>/scrip
 
 - `errors`: charters that could not be read. Carry them into the report.
 - `budget`: the caps of step 4.
-- `repos`: one entry per covered repo, longest unserved first. Work them in that order. An entry with `error` or `quiet: true` gets no further call.
+- `repos`: one entry per covered repo, longest unserved first. Work them in that order. An entry with `error` or `quiet: true` gets no further call. Its pull requests marked `waiting_on_owner` still go into the report.
 
 Each repo entry names its `charter`: the repo whose `MAINTAINING.md` governs it. Read each named charter once, from that repo's default branch. A charter that covers several repos holds for each of them; an entry that starts with a repo's name holds for that repo only.
 
 ## 2. Decide the open pull requests
 
-For each repo, decide every pull request the observation marks `agent`, by [GATE.md](GATE.md). Two cases come first:
+For each repo, decide every pull request the observation marks `agent`, by [GATE.md](GATE.md). These cases come first:
+
+- **A pull request marked `waiting_on_owner`:** it carries your question and the owner has not answered. Write nothing on it. It goes under "Needs you" with a link to the question it already has.
+- **An `escalated` pull request that is not `waiting_on_owner`:** the owner answered. Read the answer and act on it as the owner's decision, quoting it in your comment, and remove `ready-for-human`. An answer that leaves the question open is asked again once.
 
 - **A stacked pull request whose lower one the owner merged:** work it as the "Stacking" part of [CHAIN.md](CHAIN.md) says.
 - **A pull request you sent back in an earlier wake, with no commit since:** its implementer is gone. It takes one run of step 4. Start that run yourself, because dispatch's selection skips an issue whose pull request is open: fill dispatch's preamble for `issue-to-pr` on its issue, and add that the pull request and its branch exist and that the send-back comment is the task.

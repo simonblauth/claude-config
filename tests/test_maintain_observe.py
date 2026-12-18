@@ -227,6 +227,22 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(prs[1]['stacked'])
         self.assertTrue(prs[5]['hold'] and prs[5]['draft'] and prs[5]['escalated'])
 
+    def test_escalated_pull_request_waits_until_the_owner_answers(self):
+        newest = 'api repos/acme/parser/issues/{}/comments?per_page=100 --jq .[-1].body // ""'
+        self.repo('acme/units')
+        self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human']), pull(2, labels=['ready-for-human']), pull(3)])
+        self.table[newest.format(1)] = '> *Claude (fable) on behalf of Ada, running maintain.*\n\nEscalated: merge?\n'
+        self.table[newest.format(2)] = 'fine, merge it\n'
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
+        _, repos = self.observe()
+        prs = {pr['number']: pr for pr in repos['acme/parser']['pull_requests']}
+        self.assertEqual([prs[n]['waiting_on_owner'] for n in (1, 2, 3)], [True, False, False])
+        self.assertFalse(repos['acme/parser']['quiet'])
+
+        self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human'])])
+        _, repos = self.observe()
+        self.assertTrue(repos['acme/parser']['quiet'])
+
     def test_first_improve_audit_is_due_and_architecture_starts_a_baseline(self):
         self.repo('acme/parser')
         self.repo('acme/units', prs=[pull(1)])
