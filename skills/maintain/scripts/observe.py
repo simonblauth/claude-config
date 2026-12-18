@@ -8,7 +8,7 @@
     observe.py record --served REPO...        mark repos as served by this wake
     observe.py record --audit KIND REPO SHA   mark an audit of KIND (improve, architecture) as done at SHA
     observe.py record --verdict REPO NUMBER KIND
-                                              remember the gate's verdict (sent-back, escalated, ready) on an
+                                              remember the verdict (sent-back, escalated, ready, settled) on an
                                               open pull request, with its head commit and its base
 
 Reads `[maintain]` in $XDG_CONFIG_HOME/claude-config/config.toml and keeps its own state in
@@ -248,7 +248,7 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
     return status
 
 
-VERDICTS = ('sent-back', 'escalated', 'ready')
+VERDICTS = ('sent-back', 'escalated', 'ready', 'settled')
 
 
 def what_next(pr, record, default_branch, open_heads):
@@ -272,6 +272,8 @@ def what_next(pr, record, default_branch, open_heads):
     if record and record['sha'] == pr['sha']:
         if record['verdict'] == 'sent-back':
             return 'rerun'
+        if record['verdict'] == 'settled':
+            return 'settled'
         if below_gone:
             return 'wait-owner'
         if record['verdict'] == 'ready' and below:
@@ -279,7 +281,7 @@ def what_next(pr, record, default_branch, open_heads):
     return 'gate'
 
 
-WAITS = ('parked', 'wait-owner', 'wait-below')
+WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
 
 
 def observe_repo(repo, charter, source, state, config, now):

@@ -415,7 +415,7 @@ class ObserveTests(unittest.TestCase):
         stacked = pull(2, base='branch-1')
         self.verdict(stacked, 'ready', below=[pull(1)])
         self.assertEqual(self.nexts(stacked)[0], {2: 'unstack'})
-        expected = {'escalated': 'wait-owner', 'ready': 'wait-owner', 'sent-back': 'rerun'}
+        expected = {'escalated': 'wait-owner', 'ready': 'wait-owner', 'sent-back': 'rerun', 'settled': 'settled'}
         for kind, then in expected.items():
             with self.subTest(kind=kind):
                 self.verdict(stacked, kind)
@@ -434,6 +434,17 @@ class ObserveTests(unittest.TestCase):
         self.table[REVIEWS.format('acme/parser', 1)] = [[]]
         self.table[INLINE.format('acme/parser', 1)] = [[]]
         self.assertEqual(self.nexts(pull(1, labels=['ready-for-human']))[0], {1: 'answered'})
+
+    def test_a_pull_request_the_owner_decided_to_keep_open_is_settled_until_a_commit_arrives(self):
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
+        for base, below in (('main', []), ('branch-1', [pull(1, body='By hand.')])):
+            with self.subTest(base=base):
+                kept = pull(2, base=base)
+                self.verdict(kept, 'settled', below=below)
+                nexts, repo = self.nexts(kept, *below)
+                self.assertEqual(nexts[2], 'settled')
+                self.assertTrue(repo['quiet'])
+                self.assertEqual(self.nexts(pull(2, base=base, sha='pushed'), *below)[0][2], 'gate')
 
     def test_records_of_closed_pull_requests_are_dropped_and_unknown_verdicts_refused(self):
         self.verdict(pull(1), 'sent-back')
