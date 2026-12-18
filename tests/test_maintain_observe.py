@@ -125,6 +125,29 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual(repos['acme/parser']['autonomy'], 'shadow')
         self.assertEqual(repos['acme/parser']['requesters'], 'owner')
 
+    def test_own_charter_named_in_the_config_wins_without_an_error(self):
+        for charters in ('["acme/maintaining", "acme/parser"]', '["acme/parser", "acme/maintaining"]'):
+            with self.subTest(charters=charters):
+                self.config(f'charters = {charters}')
+                self.repo('acme/parser')
+                self.repo('acme/units')
+                self.answer('acme/parser', '## Scope\nOwner: grace\n\n## Autonomy\nshadow\n')
+                result, repos = self.observe()
+                self.assertEqual(result['errors'], [])
+                self.assertEqual(repos['acme/parser']['charter'], 'acme/parser')
+                self.assertEqual(repos['acme/units']['charter'], 'acme/maintaining')
+
+    def test_two_shared_charters_listing_one_repo_is_an_error(self):
+        self.config('charters = ["acme/maintaining", "acme/other"]')
+        self.answer('acme/other', '## Scope\nOwner: ada\n- acme/units\n- acme/io\n\n## Autonomy\nmerge\n')
+        for name in ('acme/parser', 'acme/units', 'acme/io'):
+            self.repo(name)
+        result, repos = self.observe()
+        self.assertEqual(repos['acme/units']['charter'], 'acme/maintaining')
+        self.assertEqual(repos['acme/io']['charter'], 'acme/other')
+        self.assertEqual([error['charter'] for error in result['errors']], ['acme/other'])
+        self.assertIn('acme/units', result['errors'][0]['error'])
+
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
         self.answer('acme/solo', '## Scope\nOwner: ada\nThis repo only.\n\n## Autonomy\n`merge`\n')

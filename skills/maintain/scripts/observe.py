@@ -230,18 +230,21 @@ def observe(config, state, now):
     if gh('api', 'user', '--jq', '.login') is None:
         # Without this, a lost login would read as every charter missing.
         raise SystemExit('gh cannot reach GitHub: check `gh auth status`')
-    covered, errors = {}, []
+    charters, covered, errors = {}, {}, []
     for charter_repo in config['charters']:
         text = fetch_charter(charter_repo)
         if text is None:
             errors.append({'charter': charter_repo, 'error': 'no MAINTAINING.md on the default branch'})
             continue
-        charter = parse_charter(text, charter_repo)
+        charters[charter_repo] = parse_charter(text, charter_repo)
+    for source, charter in charters.items():
         for repo in charter['repos']:
+            if repo != source and repo in charters:
+                continue  # The config names the repo's own charter, and that one replaces a shared charter.
             if repo in covered:
-                errors.append({'charter': charter_repo, 'error': f'{repo} is already covered by {covered[repo][1]}'})
+                errors.append({'charter': source, 'error': f'{repo} is already covered by {covered[repo][1]}'})
                 continue
-            covered[repo] = (charter, charter_repo)
+            covered[repo] = (charter, source)
     repos = []
     for repo, (charter, source) in covered.items():
         if repo != source:
