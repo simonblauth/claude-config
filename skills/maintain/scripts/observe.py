@@ -350,7 +350,8 @@ def observe_repo(repo, charter, source, state, config, now):
 
     prs = []
     open_prs = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
-                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository')
+                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,'
+                       'closingIssuesReferences')
     open_heads = {pr['headRefName'] for pr in open_prs if not pr['isCrossRepository']}
     # A record outlives its pull request only until the next observation.
     records = state['verdicts'][same(repo)] = {
@@ -424,7 +425,8 @@ def observe_repo(repo, charter, source, state, config, now):
     in_flight = any(pr['agent'] and pr['next'] not in ('parked', 'settled') for pr in prs)
     release_due = bool(waits_for_release) and not work and not in_flight and release_issue is None
     # A claimed release issue with no pull request may be a run that died: only a wake that looks can tell.
-    release_stuck = not in_flight and release_issue in {entry['number'] for entry in issues['claimed']}
+    has_pull_request = any(closed['number'] == release_issue for pr in open_prs for closed in pr['closingIssuesReferences'])
+    release_stuck = release_issue in {entry['number'] for entry in issues['claimed']} and not has_pull_request
     work = work or release_due or release_stuck
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],

@@ -31,7 +31,7 @@ REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
 COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
            '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
 HISTORY = 'api repos/{}/commits?path={}&sha=main&per_page=20 --jq [.[] | {{sha, date: .commit.committer.date}}]'
-PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository'
+PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,closingIssuesReferences'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
 FLEET = '''# Maintaining the fleet
@@ -63,11 +63,11 @@ def wrote(login, body, at, state=None):
     return entry
 
 
-def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None):
+def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None, closes=()):
     return {
         'number': number, 'title': f'pr {number}', 'isDraft': draft, 'labels': [{'name': name} for name in labels],
         'baseRefName': base, 'headRefName': f'branch-{number}', 'headRefOid': sha or f'sha-{number}', 'body': body,
-        'isCrossRepository': fork,
+        'isCrossRepository': fork, 'closingIssuesReferences': [{'number': closed} for closed in closes],
     }
 
 
@@ -321,6 +321,15 @@ class ObserveTests(unittest.TestCase):
                 self.assertFalse(repos['acme/parser']['release_due'])
                 # A claimed release issue with no pull request may be a run that died: a wake has to look.
                 self.assertEqual(repos['acme/parser']['quiet'], quiet)
+        # With its pull request open the claim is alive, however that pull request waits.
+        self.repo('acme/parser', issues=[issue(20, labels=['agent:claimed'])], prs=[pull(30, draft=True, closes=[20])])
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.assertTrue(self.observe()[1]['acme/parser']['quiet'])
+        # Another pull request that waits does not hide a release run that died.
+        self.repo('acme/parser', issues=[issue(20, labels=['agent:claimed'])], prs=[pull(31, labels=['ready-for-human'])])
+        self.nothing_written('acme/parser', 31)
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.assertFalse(self.observe()[1]['acme/parser']['quiet'])
         # The record goes with the issue.
         self.repo('acme/parser')
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
