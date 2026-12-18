@@ -349,8 +349,7 @@ def observe_repo(repo, charter, source, state, config, now):
 
     prs = []
     open_prs = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
-                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,'
-                       'closingIssuesReferences')
+                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository')
     open_heads = {pr['headRefName'] for pr in open_prs if not pr['isCrossRepository']}
     # A record outlives its pull request only until the next observation.
     records = state['verdicts'][same(repo)] = {
@@ -410,13 +409,7 @@ def observe_repo(repo, charter, source, state, config, now):
     agent_prs = [pr for pr in prs if pr['agent'] and (pr['next'] not in WAITS or pr['below_gone'] and not pr['parked'])]
     audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
-    # A claimed issue with no open pull request is work too: its run may have died, and only a wake that
-    # looks can tell. With one, the claim stays for as long as the pull request is open.
-    in_flight = {closed['number'] for pr in open_prs for closed in pr['closingIssuesReferences']}
-    for entry in issues['claimed']:
-        entry['pull_request_open'] = entry['number'] in in_flight
     work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']
-                or not all(entry['pull_request_open'] for entry in issues['claimed'])
                 or any(audit['due'] for audit in audits.values()))
     # A release takes a wake of its own, decided here: nothing else of the agent's is in flight, so nothing
     # merges between this list and the release. Without it a later wake would pass the repo by.

@@ -31,7 +31,7 @@ REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
 COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
            '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
 HISTORY = 'api repos/{}/commits?path={}&sha=main&per_page=20 --jq [.[] | {{sha, date: .commit.committer.date}}]'
-PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,closingIssuesReferences'
+PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
 FLEET = '''# Maintaining the fleet
@@ -63,11 +63,11 @@ def wrote(login, body, at, state=None):
     return entry
 
 
-def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None, closes=()):
+def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None):
     return {
         'number': number, 'title': f'pr {number}', 'isDraft': draft, 'labels': [{'name': name} for name in labels],
         'baseRefName': base, 'headRefName': f'branch-{number}', 'headRefOid': sha or f'sha-{number}', 'body': body,
-        'isCrossRepository': fork, 'closingIssuesReferences': [{'number': closed} for closed in closes],
+        'isCrossRepository': fork,
     }
 
 
@@ -303,24 +303,29 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(repos['acme/parser']['quiet'])
         self.assertFalse(repos['acme/units']['release_due'])
         # The release takes a wake of its own: with other work in the repo it is not due yet.
-        for label in ('ready-for-agent', 'agent:claimed', 'needs-triage'):
+        for label in ('ready-for-agent', 'needs-triage'):
             with self.subTest(label=label):
                 self.repo('acme/parser', issues=[issue(20, labels=[label])])
                 self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
                 _, repos = self.observe()
                 self.assertFalse(repos['acme/parser']['release_due'])
                 self.assertFalse(repos['acme/parser']['quiet'])
+        # A claimed issue does not hide the release: the claim may be a release run that died, and a wake
+        # only reads the claim in a repo that is not quiet.
+        self.repo('acme/parser', issues=[issue(20, labels=['ready-for-agent', 'agent:claimed'])])
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        _, repos = self.observe()
+        self.assertTrue(repos['acme/parser']['release_due'])
+        self.assertEqual([entry['number'] for entry in repos['acme/parser']['issues']['claimed']], [20])
         # An open pull request that waits holds the release back, so the repo has nothing a wake can do.
-        # The claim on its issue is alive as long as the pull request is open, so it is no work either.
-        claimed = [issue(30, labels=['ready-for-agent', 'agent:claimed'])]
-        self.repo('acme/parser', prs=[pull(11, labels=['ready-for-human'], closes=[30])], issues=claimed)
+        self.repo('acme/parser', prs=[pull(11, labels=['ready-for-human'])])
         self.nothing_written('acme/parser', 11)
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
         self.assertFalse(repos['acme/parser']['release_due'])
         self.assertTrue(repos['acme/parser']['quiet'])
-        self.repo('acme/parser', prs=[pull(12, draft=True, closes=[30])], issues=claimed)
+        self.repo('acme/parser', prs=[pull(12, draft=True)])
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
         self.assertTrue(self.observe()[1]['acme/parser']['release_due'])
         # A due audit comes first: what it files may belong in the release.

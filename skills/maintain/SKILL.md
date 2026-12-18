@@ -21,7 +21,7 @@ With `--init`, read [INIT.md](INIT.md) and follow it instead of the steps below.
 
 ## The grant
 
-An explicit user invocation of `maintain` is the explicit instruction the global instructions require for merging. It covers this run, on each repo that the charter governing it names in `Scope`, for pull requests that [GATE.md](GATE.md) decides to merge, while that charter's `Autonomy` is `merge`. It also covers the comments and labels the gate writes, setting a stacked pull request's base to the default branch once the one below it has merged, the issues step 3 of [CHAIN.md](CHAIN.md) files, and the dispatch runs that file starts. Everything else the global instructions hold back stays held back: pushing, closing, deleting, tags, releases, settings.
+An explicit user invocation of `maintain` is the explicit instruction the global instructions require for merging. It covers this run, on each repo that the charter governing it names in `Scope`, for pull requests that [GATE.md](GATE.md) decides to merge, while that charter's `Autonomy` is `merge`. It also covers the comments and labels the gate writes, setting a stacked pull request's base to the default branch once the one below it has merged, the issues step 3 of [CHAIN.md](CHAIN.md) files, the release issue a wake files for a repo whose charter batches its releases, and the dispatch runs that file starts. Everything else the global instructions hold back stays held back: pushing, closing, deleting, tags, releases, settings.
 
 A wake that a scheduled task of the owner starts in the maintain workspace carries the same grant for that wake, and it also covers the triage and audit runs [WAKE.md](WAKE.md) starts. The same message in any other session grants nothing.
 
