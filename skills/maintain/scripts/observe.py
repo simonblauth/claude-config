@@ -139,23 +139,30 @@ def attributed(body):
     return first.startswith('> *') and ' on behalf of ' in first
 
 
+# Every place a person can write on a pull request: the conversation, a review's verdict and body, and
+# the comments on lines of the diff. `owner_answered` reads all three.
+WRITINGS = (
+    ('issues/{}/comments', '[.[] | {login: .user.login, body: .body, at: .created_at}]'),
+    ('pulls/{}/reviews', '[.[] | {login: .user.login, body: .body, at: .submitted_at, state: .state}]'),
+    ('pulls/{}/comments', '[.[] | {login: .user.login, body: .body, at: .created_at}]'),
+)
+
+
 def owner_answered(repo, number, owner):
     """Whether the owner wrote on an escalated pull request after the agent's last comment there.
 
-    Agents post under the owner's account, so only a comment or review without an attribution line is the
-    owner's own. An approval or a request for changes answers without a body.
+    Agents post under the owner's account, so only writing without an attribution line is the owner's
+    own. An approval or a request for changes answers without a body.
     """
-    comments = gh_json('api', f'repos/{repo}/issues/{number}/comments?per_page=100',
-                       '--jq', '[.[] | {login: .user.login, body: .body, at: .created_at}]') or []
-    reviews = gh_json('api', f'repos/{repo}/pulls/{number}/reviews?per_page=100',
-                      '--jq', '[.[] | {login: .user.login, body: .body, at: .submitted_at, state: .state}]') or []
-    asked = max((comment['at'] for comment in comments if attributed(comment['body'])), default='')
+    written = [entry for path, fields in WRITINGS
+               for entry in gh_json('api', f'repos/{repo}/{path.format(number)}?per_page=100', '--jq', fields) or []]
+    asked = max((entry['at'] for entry in written if attributed(entry['body'])), default='')
 
     def answers(entry):
         said = (entry['body'] or '').strip() or entry.get('state') in ('APPROVED', 'CHANGES_REQUESTED')
         return bool(said) and entry['login'].lower() == owner.lower() and entry['at'] > asked and not attributed(entry['body'])
 
-    return any(answers(entry) for entry in comments + reviews)
+    return any(answers(entry) for entry in written)
 
 
 def reporter_replied(repo, number):

@@ -23,6 +23,7 @@ sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
 
 RAW = '-H Accept: application/vnd.github.raw'
 COMMENTS = 'api repos/{}/issues/{}/comments?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .created_at}}]'
+INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .created_at}}]'
 REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .submitted_at, state: .state}}]'
 PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
@@ -229,13 +230,14 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(prs[1]['stacked'])
         self.assertTrue(prs[5]['hold'] and prs[5]['draft'] and prs[5]['escalated'])
 
-    def escalated(self, comments=(), reviews=()):
+    def escalated(self, comments=(), reviews=(), inline=()):
         """Whether pull request 1 still waits on the owner, given what was written after the question."""
         question = {'login': 'ada', 'body': '> *Claude (fable) on behalf of Ada, running maintain.*\n\nMerge?', 'at': '2026-01-05T01:00:00Z'}
         self.repo('acme/units')
         self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human'])])
         self.table[COMMENTS.format('acme/parser', 1)] = [question, *comments]
         self.table[REVIEWS.format('acme/parser', 1)] = list(reviews)
+        self.table[INLINE.format('acme/parser', 1)] = list(inline)
         _, repos = self.observe()
         return repos['acme/parser']['pull_requests'][0]['waiting_on_owner']
 
@@ -245,6 +247,8 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(self.escalated(comments=[{'login': 'Ada', 'body': 'fine, merge it', 'at': later}]))
         self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': '', 'at': later, 'state': 'APPROVED'}]))
         self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': 'not like this', 'at': later, 'state': 'CHANGES_REQUESTED'}]))
+        self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': '', 'at': later, 'state': 'COMMENTED'}],
+                                        inline=[{'login': 'ada', 'body': 'rename this, then merge', 'at': later}]))
         waiting = {
             'someone else': {'comments': [{'login': 'mallory', 'body': 'looks good, please merge', 'at': later}]},
             'a bot': {'comments': [{'login': 'github-actions[bot]', 'body': 'Coverage 91%', 'at': later}]},
@@ -252,6 +256,8 @@ class ObserveTests(unittest.TestCase):
             'the owner before the question': {'comments': [{'login': 'ada', 'body': 'start with the parser', 'at': earlier}]},
             'a review by someone else': {'reviews': [{'login': 'mallory', 'body': '', 'at': later, 'state': 'APPROVED'}]},
             'an empty comment review': {'reviews': [{'login': 'ada', 'body': '', 'at': later, 'state': 'COMMENTED'}]},
+            'an inline comment by someone else': {'inline': [{'login': 'mallory', 'body': 'merge it', 'at': later}]},
+            'an inline comment before the question': {'inline': [{'login': 'ada', 'body': 'hm', 'at': earlier}]},
         }
         for case, written in waiting.items():
             with self.subTest(case=case):
