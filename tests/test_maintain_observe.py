@@ -310,13 +310,24 @@ class ObserveTests(unittest.TestCase):
                 _, repos = self.observe()
                 self.assertFalse(repos['acme/parser']['release_due'])
                 self.assertFalse(repos['acme/parser']['quiet'])
-        # A claimed issue does not hide the release: the claim may be a release run that died, and a wake
-        # only reads the claim in a repo that is not quiet.
-        self.repo('acme/parser', issues=[issue(20, labels=['ready-for-agent', 'agent:claimed'])])
+        # Once a wake has asked for the release, the open issue holds the next one back, whatever its label.
+        for labels, quiet in ((['ready-for-human'], True), (['needs-info'], True), (['agent:claimed'], False)):
+            with self.subTest(labels=labels):
+                self.repo('acme/parser', issues=[issue(20, labels=labels)])
+                self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+                self.run_script('record', '--release', 'Acme/Parser', '20')
+                _, repos = self.observe()
+                self.assertEqual(repos['acme/parser']['release_issue'], 20)
+                self.assertFalse(repos['acme/parser']['release_due'])
+                # A claimed release issue with no pull request may be a run that died: a wake has to look.
+                self.assertEqual(repos['acme/parser']['quiet'], quiet)
+        # The record goes with the issue.
+        self.repo('acme/parser')
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
         _, repos = self.observe()
+        self.assertIsNone(repos['acme/parser']['release_issue'])
         self.assertTrue(repos['acme/parser']['release_due'])
-        self.assertEqual([entry['number'] for entry in repos['acme/parser']['issues']['claimed']], [20])
+        self.assertNotIn('acme/parser', self.state()['releases'])
         # An open pull request that waits holds the release back, so the repo has nothing a wake can do.
         self.repo('acme/parser', prs=[pull(11, labels=['ready-for-human'])])
         self.nothing_written('acme/parser', 11)
@@ -325,8 +336,12 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
         self.assertFalse(repos['acme/parser']['release_due'])
         self.assertTrue(repos['acme/parser']['quiet'])
-        self.repo('acme/parser', prs=[pull(12, draft=True)])
+        # A pull request a wake writes nothing on holds no release back: a draft, a held or a settled one.
+        self.repo('acme/parser', prs=[pull(12, draft=True), pull(13)])
         self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.table[f'pr view 13 -R Acme/Parser --json headRefOid,baseRefName'] = {
+            'headRefOid': 'sha-13', 'baseRefName': 'main'}
+        self.run_script('record', '--verdict', 'Acme/Parser', '13', 'settled')
         self.assertTrue(self.observe()[1]['acme/parser']['release_due'])
         # A due audit comes first: what it files may belong in the release.
         self.config('charters = ["acme/maintaining"]\nimprove_lines = 100\nimprove_days = 0')

@@ -7,6 +7,7 @@
     observe.py window                         whether new work may start now (exit 0) or not (exit 1)
     observe.py record --served REPO...        mark repos as served by this wake
     observe.py record --audit KIND REPO SHA   mark an audit of KIND (improve, architecture) as done at SHA
+    observe.py record --release REPO NUMBER   remember the issue that asks for a batched repo's release
     observe.py record --unstacked REPO NUMBER  remember that a wake dealt with the pull request below this
                                               one being gone
     observe.py record --verdict REPO NUMBER KIND
@@ -69,7 +70,7 @@ def load_config():
 
 def load_state():
     path = state_path()
-    return {'served': {}, 'audits': {}, 'verdicts': {}, **(json.loads(path.read_text()) if path.exists() else {})}
+    return {'served': {}, 'audits': {}, 'verdicts': {}, 'releases': {}, **(json.loads(path.read_text()) if path.exists() else {})}
 
 
 def save_state(state):
@@ -375,10 +376,11 @@ def observe_repo(repo, charter, source, state, config, now):
 
     issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [],
               'waiting_on_reporter': [], 'unsorted': []}
-    improve_backlog = 0
+    improve_backlog, open_issues = 0, set()
     for issue in gh_list(f'repos/{repo}/issues?state=open'):
         if 'pull_request' in issue:
             continue
+        open_issues.add(issue['number'])
         labels = {label['name'].lower() for label in issue['labels']}
         author = issue['user']['login']
         entry = {
@@ -414,11 +416,19 @@ def observe_repo(repo, charter, source, state, config, now):
     # A release takes a wake of its own, decided here: nothing else of the agent's is in flight, so nothing
     # merges between this list and the release. Without it a later wake would pass the repo by.
     waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
-    release_due = bool(waits_for_release) and not work and not any(pr['agent'] and not pr['parked'] for pr in prs)
-    work = work or release_due
+    # The issue a wake asked for the release with holds the next one back for as long as it is open.
+    release_issue = state['releases'].get(same(repo))
+    if release_issue not in open_issues:
+        release_issue = state['releases'].pop(same(repo), None) and None
+    # A pull request a wake writes nothing on, such as a draft or a settled one, holds no release back.
+    in_flight = any(pr['agent'] and pr['next'] not in ('parked', 'settled') for pr in prs)
+    release_due = bool(waits_for_release) and not work and not in_flight and release_issue is None
+    # A claimed release issue with no pull request may be a run that died: only a wake that looks can tell.
+    release_stuck = not in_flight and release_issue in {entry['number'] for entry in issues['claimed']}
+    work = work or release_due or release_stuck
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
-        'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due,
+        'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due, 'release_issue': release_issue,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,
@@ -515,6 +525,7 @@ def main(argv=None):
     record.add_argument('--audit', nargs=3, metavar=('KIND', 'REPO', 'SHA'))
     record.add_argument('--verdict', nargs=3, metavar=('REPO', 'NUMBER', 'KIND'))
     record.add_argument('--unstacked', nargs=2, metavar=('REPO', 'NUMBER'))
+    record.add_argument('--release', nargs=2, metavar=('REPO', 'NUMBER'))
     args = parser.parse_args(argv)
     config, state = load_config(), load_state()
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -531,6 +542,8 @@ def main(argv=None):
             if kind not in ('improve', 'architecture'):
                 parser.error(f'unknown audit kind {kind}')
             state['audits'].setdefault(same(repo), {})[kind] = {'sha': sha, 'date': now.isoformat(timespec='seconds')}
+        if args.release:
+            state['releases'][same(args.release[0])] = int(args.release[1])
         if args.verdict and args.verdict[2] not in VERDICTS:
             parser.error(f'unknown verdict {args.verdict[2]}: one of {", ".join(VERDICTS)}')
         for repo, number, *verdict in filter(None, (args.verdict, args.unstacked)):
