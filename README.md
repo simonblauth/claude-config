@@ -222,7 +222,7 @@ Outside the vault, every push and every write on a remote needs your approval in
 turn it happens. To let agents push feature branches and open, update, and
 answer issues and PRs on your own repos without that, list those repos in
 `~/.claude/rules/owned-remotes.md` for Claude, `~/.codex/owned-remotes.md`
-for Codex, and `~/.gemini/config/owned-remotes.md` for Antigravity. No other file counts, so a list an agent happens to read elsewhere
+for Codex, and `~/.gemini/config/plugins/claude-config/owned-remotes.md` for Antigravity. No other file counts, so a list an agent happens to read elsewhere
 grants nothing. You edit these files by hand: agents are told never to touch
 them, and Claude's settings deny `Edit` on `rules/owned-remotes.md`. The
 installer does not manage either file. Merging and pushing

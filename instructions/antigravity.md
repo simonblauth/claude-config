@@ -2,8 +2,9 @@
 
 Project instructions live in `AGENTS.md` or `GEMINI.md` at the project or directory root.
 
-The owned-remotes file is `$ANTIGRAVITY_CONFIG_DIR/owned-remotes.md` (default
-`~/.gemini/config/owned-remotes.md`). Read it before any write on a remote.
+The owned-remotes file is `$ANTIGRAVITY_CONFIG_DIR/plugins/claude-config/owned-remotes.md`
+(default `~/.gemini/config/plugins/claude-config/owned-remotes.md`). Read it before any
+write on a remote.
 
 Load named skills from the session's skill catalog and follow their `SKILL.md`.
 Resolve supporting files relative to that installed skill directory, not the

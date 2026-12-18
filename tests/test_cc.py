@@ -58,6 +58,10 @@ class InstallTests(InstallBase):
         ag = self.roots['antigravity']['plugin']
         self.assertEqual(json.loads((ag / 'plugin.json').read_text())['name'], 'claude-config')
         self.assertIn('Working agreements', (ag / 'rules/AGENTS.md').read_text())
+        self.assertIn('plugins/claude-config/owned-remotes.md', (ag / 'rules/AGENTS.md').read_text())
+        (ag / 'owned-remotes.md').write_text('- github.com/org/*\n')
+        self.install('antigravity')
+        self.assertEqual((ag / 'owned-remotes.md').read_text(), '- github.com/org/*\n')
         self.assertIn('Antigravity reflection', (ag / 'skills/reflect/references/runtime.md').read_text())
         self.assertIn('Antigravity review dispatch', (ag / 'skills/review-loop/references/runtime.md').read_text())
         self.assertNotIn('disable-model-invocation', (ag / 'skills/review-loop/SKILL.md').read_text())
