@@ -8,7 +8,7 @@ Every write of a wake carries your attribution line with the activity `running m
 
 ## 1. Observe
 
-Run `python3 <this skill's directory>/scripts/observe.py` in the session's working directory. Outside the maintain workspace it refuses with `not a wake`: then the message grants nothing. Reply with that line and stop. Otherwise it prints one JSON document:
+Every `observe` command below is `python3 <this skill's directory>/scripts/observe.py`, run in the session's working directory. Run `observe`. Outside the maintain workspace it refuses with `not a wake`: then the message grants nothing. Reply with that line and stop. Otherwise it prints one JSON document:
 
 - `errors`: charters that could not be read. Carry them into the report.
 - `budget`: the caps of step 4.
@@ -40,7 +40,7 @@ The candidates are each repo's `ready` issues, the ones step 3 just made ready, 
 **Budget.** Before you start each run, all of these must hold. When one fails, start nothing new for the rest of the wake, let the running work finish, and name what was left in the report.
 
 - fewer than `max_runs` implementer runs started this wake, and fewer than `max_runs_per_repo` in that repo. Triage runs and audits do not count here.
-- `python3 scripts/observe.py window` exits 0
+- `observe window` exits 0
 - when `respect_quota` is `true` and the session has a tool that reads its own usage status: that status is exactly `allowed`. A warning such as `allowed_warning` fails this.
 
 Take the candidates repo by repo in the observation's order, oldest issue first. Follow dispatch for `issue-to-pr` with them as an issue-list scope. A candidate that dispatch's own checks drop, such as one whose pull request is already open, uses no budget. Then treat the reports as steps 2 and 3 of [CHAIN.md](CHAIN.md) say: gate each pull request as it arrives, stack on an escalation, weigh the proposals and file what you keep. An issue this step files waits for the next wake's triage. A newly ready issue starts only while the budget holds.
@@ -49,11 +49,11 @@ Take the candidates repo by repo in the observation's order, oldest issue first.
 
 An audit is due where the observation says `due: true`. Run at most `max_audits` per wake, while the window and usage checks of step 4 hold. Start one only when its repo has no run of this wake still working and no open agent pull request at that moment.
 
-Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-architecture` (the `architecture` entry), one repo per audit. With `scope: changes`, add to the preamble that the audit covers the files changed between the entry's `since` commit and the default branch, and their direct callers. When the run reports, record it: `python3 scripts/observe.py record --audit <kind> <repo> <sha>`, with the commit the audit's worktree was cut from. The issues an audit files wait for the next wake's triage.
+Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-architecture` (the `architecture` entry), one repo per audit. With `scope: changes`, add to the preamble that the audit covers the files changed between the entry's `since` commit and the default branch, and their direct callers. When the run reports, record it: `observe record --audit <kind> <repo> <sha>`, with the commit the audit's worktree was cut from. The issues an audit files wait for the next wake's triage.
 
 ## 6. Report
 
-Run `python3 scripts/observe.py record --served <repo>...` for every repo that has nothing under "Left for the next wake", quiet ones included. Then write the report to the observation's `report` path and print it:
+Run `observe record --served <repo>...` for every repo that has nothing under "Left for the next wake", quiet ones included. Then write the report to the observation's `report` path and print it:
 
 1. **Needs you:** each escalation as a question with its link, the options with their cost, and your recommendation. Each report handed to the owner, each `error`, each repo dispatch refused. Nothing else goes here.
 2. **Changelog:** per repo, one line per merged pull request: its link and what changed for a user of the repo.
