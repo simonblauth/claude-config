@@ -22,9 +22,9 @@ sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
 '''
 
 RAW = '-H Accept: application/vnd.github.raw'
-COMMENTS = 'api repos/{}/issues/{}/comments?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .created_at}}]'
-INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .created_at}}]'
-REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .submitted_at, state: .state}}]'
+COMMENTS = 'api repos/{}/issues/{}/comments?per_page=100 --paginate --slurp'
+INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --paginate --slurp'
+REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
 PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
@@ -48,6 +48,13 @@ def issue(number, labels=(), login='ada', association='OWNER', body='', comments
         'user': {'login': login}, 'author_association': association, 'body': body, 'comments': comments,
         'assignees': list(assignees),
     }
+
+
+def wrote(login, body, at, state=None):
+    """One comment or review as the API returns it. Reviews carry `submitted_at` and a state."""
+    entry = {'user': {'login': login}, 'body': body}
+    entry.update({'submitted_at': at, 'state': state} if state else {'created_at': at})
+    return entry
 
 
 def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False):
@@ -84,7 +91,7 @@ class ObserveTests(unittest.TestCase):
         self.table[f'api repos/{name} --jq {{branch: .default_branch, archived: .archived}}'] = {
             'branch': 'main', 'archived': archived}
         self.table[f'api repos/{name}/commits/main --jq .sha'] = head + '\n'
-        self.table[f'pr list -R {name} --state open --limit 100 --json {PR_FIELDS}'] = list(prs)
+        self.table[f'pr list -R {name} --state open --limit 1000 --json {PR_FIELDS}'] = list(prs)
         self.table[f'api repos/{name}/issues?state=open&per_page=100 --paginate --slurp'] = [list(issues)]
 
     def state(self):
@@ -194,9 +201,9 @@ class ObserveTests(unittest.TestCase):
             issue(6, ['ready-for-human']), issue(7, ['needs-info'], comments=2), issue(8, ['needs-info'], comments=1),
             issue(9, ['bug']), {**issue(10), 'pull_request': {}},
         ])
-        self.table['api repos/acme/parser/issues/7/comments?per_page=100 --jq .[-1].body // ""'] = 'It happens on 3.12.\n'
-        self.table['api repos/acme/parser/issues/8/comments?per_page=100 --jq .[-1].body // ""'] = (
-            '> *Claude (fable) on behalf of Ada, running triage.*\n\nWhich version?\n')
+        question = wrote('ada', '> *Claude (fable) on behalf of Ada, running triage.*\n\nWhich version?', '2026-01-05T01:00:00Z')
+        self.table[COMMENTS.format('acme/parser', 7)] = [[question], [wrote('bob', 'It happens on 3.12.', '2026-01-06T01:00:00Z')]]
+        self.table[COMMENTS.format('acme/parser', 8)] = [[wrote('bob', 'It is slow.', '2026-01-04T01:00:00Z')], [question]]
         _, repos = self.observe()
         numbers = {key: [entry['number'] for entry in value] for key, value in repos['acme/parser']['issues'].items()}
         self.assertEqual(numbers, {
@@ -230,34 +237,38 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(prs[1]['stacked'])
         self.assertTrue(prs[5]['hold'] and prs[5]['draft'] and prs[5]['escalated'])
 
-    def escalated(self, comments=(), reviews=(), inline=()):
+    def escalated(self, comments=(), reviews=(), inline=(), pages=1):
         """Whether pull request 1 still waits on the owner, given what was written after the question."""
-        question = {'login': 'ada', 'body': '> *Claude (fable) on behalf of Ada, running maintain.*\n\nMerge?', 'at': '2026-01-05T01:00:00Z'}
+        question = wrote('ada', '> *Claude (fable) on behalf of Ada, running maintain.*\n\nMerge?', '2026-01-05T01:00:00Z')
         self.repo('acme/units')
         self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human'])])
-        self.table[COMMENTS.format('acme/parser', 1)] = [question, *comments]
-        self.table[REVIEWS.format('acme/parser', 1)] = list(reviews)
-        self.table[INLINE.format('acme/parser', 1)] = list(inline)
+        # With two pages, everything written after the question sits on the second one.
+        split = (lambda first, rest: [first, list(rest)]) if pages == 2 else (lambda first, rest: [first + list(rest)])
+        self.table[COMMENTS.format('acme/parser', 1)] = split([question], comments)
+        self.table[REVIEWS.format('acme/parser', 1)] = split([], reviews)
+        self.table[INLINE.format('acme/parser', 1)] = split([], inline)
         _, repos = self.observe()
         return repos['acme/parser']['pull_requests'][0]['waiting_on_owner']
 
     def test_escalated_pull_request_waits_until_the_owner_answers(self):
         later, earlier = '2026-01-06T09:00:00Z', '2026-01-04T09:00:00Z'
+        empty_review = wrote('ada', '', later, 'COMMENTED')
         self.assertTrue(self.escalated())
-        self.assertFalse(self.escalated(comments=[{'login': 'Ada', 'body': 'fine, merge it', 'at': later}]))
-        self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': '', 'at': later, 'state': 'APPROVED'}]))
-        self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': 'not like this', 'at': later, 'state': 'CHANGES_REQUESTED'}]))
-        self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': '', 'at': later, 'state': 'COMMENTED'}],
-                                        inline=[{'login': 'ada', 'body': 'rename this, then merge', 'at': later}]))
+        self.assertFalse(self.escalated(comments=[wrote('Ada', 'fine, merge it', later)]))
+        self.assertFalse(self.escalated(comments=[wrote('ada', 'fine, merge it', later)], pages=2))
+        self.assertFalse(self.escalated(reviews=[wrote('ada', '', later, 'APPROVED')]))
+        self.assertFalse(self.escalated(reviews=[wrote('ada', 'not like this', later, 'CHANGES_REQUESTED')]))
+        self.assertFalse(self.escalated(reviews=[empty_review], inline=[wrote('ada', 'rename this, then merge', later)], pages=2))
         waiting = {
-            'someone else': {'comments': [{'login': 'mallory', 'body': 'looks good, please merge', 'at': later}]},
-            'a bot': {'comments': [{'login': 'github-actions[bot]', 'body': 'Coverage 91%', 'at': later}]},
-            'an agent under the owner account': {'comments': [{'login': 'ada', 'body': '> *Claude (opus) on behalf of Ada, running review-loop.*\n\nNote.', 'at': later}]},
-            'the owner before the question': {'comments': [{'login': 'ada', 'body': 'start with the parser', 'at': earlier}]},
-            'a review by someone else': {'reviews': [{'login': 'mallory', 'body': '', 'at': later, 'state': 'APPROVED'}]},
-            'an empty comment review': {'reviews': [{'login': 'ada', 'body': '', 'at': later, 'state': 'COMMENTED'}]},
-            'an inline comment by someone else': {'inline': [{'login': 'mallory', 'body': 'merge it', 'at': later}]},
-            'an inline comment before the question': {'inline': [{'login': 'ada', 'body': 'hm', 'at': earlier}]},
+            'someone else': {'comments': [wrote('mallory', 'looks good, please merge', later)]},
+            'a bot': {'comments': [wrote('github-actions[bot]', 'Coverage 91%', later)]},
+            'an agent under the owner account': {'comments': [
+                wrote('ada', '> *Claude (opus) on behalf of Ada, running review-loop.*\n\nNote.', later)]},
+            'the owner before the question': {'comments': [wrote('ada', 'start with the parser', earlier)]},
+            'a review by someone else': {'reviews': [wrote('mallory', '', later, 'APPROVED')]},
+            'an empty comment review': {'reviews': [empty_review]},
+            'an inline comment by someone else': {'inline': [wrote('mallory', 'merge it', later)]},
+            'an inline comment before the question': {'inline': [wrote('ada', 'hm', earlier)]},
         }
         for case, written in waiting.items():
             with self.subTest(case=case):
@@ -290,7 +301,7 @@ class ObserveTests(unittest.TestCase):
         self.repo('acme/units')
         self.run_script('record', '--audit', 'improve', 'acme/parser', 'h0')
         self.run_script('record', '--audit', 'improve', 'acme/units', 'h1')
-        compare = 'api repos/acme/parser/compare/h0...h1 --jq [.files[] | .additions + .deletions] | add // 0'
+        compare = 'api repos/acme/parser/compare/h0...h1?per_page=100 --paginate --jq [.files[] | .additions + .deletions] | add // 0'
 
         self.table[compare] = '40\n'
         _, repos = self.observe()
@@ -298,11 +309,11 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual(repos['acme/units']['audits']['improve']['lines'], 0)
         self.assertTrue(repos['acme/parser']['quiet'])
 
-        self.table[compare] = '400\n'
+        self.table[compare] = '60\n300\n40\n'  # one sum per page of changed files
         _, repos = self.observe()
         audit = repos['acme/parser']['audits']['improve']
         self.assertTrue(audit['due'])
-        self.assertEqual((audit['since'], audit['scope']), ('h0', 'changes'))
+        self.assertEqual((audit['since'], audit['scope'], audit['lines']), ('h0', 'changes', 400))
         self.assertFalse(repos['acme/parser']['quiet'])
 
         self.repo('acme/parser', issues=[issue(1, ['source:improve', 'ready-for-human']),
