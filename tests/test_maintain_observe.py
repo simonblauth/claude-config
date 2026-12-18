@@ -350,8 +350,9 @@ class ObserveTests(unittest.TestCase):
     def test_look_observes_from_anywhere_and_keeps_no_state(self):
         self.repo('acme/parser')
         self.repo('acme/units')
-        result = json.loads(self.run_script('observe', '--look', cwd=self.base).stdout)
-        self.assertEqual(len(result['repos']), 2)
+        for args in (('observe', '--look'), ('--look',)):
+            result = json.loads(self.run_script(*args, cwd=self.base).stdout)
+            self.assertEqual(len(result['repos']), 2)
         self.assertFalse((self.base / 'state').exists())
         self.assertTrue(result['report'].startswith(str(self.base / 'state' / 'claude-config' / 'maintain-wakes')))
 

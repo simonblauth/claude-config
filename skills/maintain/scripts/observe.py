@@ -3,7 +3,7 @@
 # ///
 """Collect what a maintainer agent's wake has to decide on, as one JSON document.
 
-    observe.py [observe] [--look]             the state of every repo the charters cover
+    observe.py [--look]                       the state of every repo the charters cover
     observe.py window                         whether new work may start now (exit 0) or not (exit 1)
     observe.py record --served REPO...        mark repos as served by this wake
     observe.py record --audit KIND REPO SHA   mark an audit of KIND (improve, architecture) as done at SHA
@@ -313,7 +313,9 @@ def in_window(window, now):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command')
-    commands.add_parser('observe').add_argument('--look', action='store_true')
+    parser.add_argument('--look', action='store_true')
+    # SUPPRESS keeps the subcommand's absent flag from resetting one given before it.
+    commands.add_parser('observe').add_argument('--look', action='store_true', default=argparse.SUPPRESS)
     commands.add_parser('window')
     record = commands.add_parser('record')
     record.add_argument('--served', nargs='+', metavar='REPO')
@@ -338,7 +340,7 @@ def main(argv=None):
         return 0
     if not config['charters']:
         raise SystemExit(f'{config_path()}: [maintain] charters lists no repo')
-    look = getattr(args, 'look', False)
+    look = args.look
     workspace = Path(config['workspace']).expanduser().resolve()
     if not look and Path.cwd().resolve() != workspace:
         raise SystemExit(f'not a wake: wakes run only in the maintain workspace, {workspace}')
