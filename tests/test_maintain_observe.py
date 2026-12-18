@@ -243,6 +243,17 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(repos['acme/parser']['audits']['improve']['due'])
         self.assertIn('2 audit issues', repos['acme/parser']['audits']['improve']['reason'])
 
+    def test_a_lost_audit_commit_makes_a_full_audit_due(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'gone')
+        _, repos = self.observe()
+        audit = repos['acme/parser']['audits']['improve']
+        self.assertTrue(audit['due'])
+        self.assertEqual(audit['scope'], 'full')
+        self.assertIn('gone', audit['reason'])
+        self.assertFalse(repos['acme/parser']['quiet'])
+
     def test_repos_come_longest_unserved_first(self):
         self.repo('acme/parser')
         self.repo('acme/units')

@@ -149,7 +149,8 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog, agent_pr
         days = days_since(last['date'], now)
         status = {'since': last['sha'], 'lines': lines, 'days': days, 'scope': 'changes'}
         if lines is None:
-            status.update(due=False, reason='the last audited commit is gone from the default branch', scope='full')
+            # Nothing can be compared against a commit the repo no longer has, so the audit starts over.
+            status.update(due=True, reason='the last audited commit is gone from the repo', scope='full')
         elif lines < config[f'{kind}_lines']:
             status.update(due=False, reason=f'{lines} changed lines, below {config[f"{kind}_lines"]}')
         elif days < config[f'{kind}_days']:
