@@ -364,6 +364,22 @@ class ObserveTests(unittest.TestCase):
         self.assertTrue(repos['acme/parser']['quiet'])
         self.assertTrue(repos['acme/parser']['pull_requests'][0]['waiting_on_owner'])
 
+    def test_a_draft_or_held_pull_request_is_parked_and_leaves_the_repo_quiet(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', prs=[pull(1, draft=True), pull(2, labels=['hold']), pull(3, body='By hand.', draft=True)])
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
+        _, repos = self.observe()
+        self.assertEqual([pr['parked'] for pr in repos['acme/parser']['pull_requests']], [True, True, False])
+        self.assertTrue(repos['acme/parser']['quiet'])
+
+    def test_a_stacked_pull_request_says_whether_the_one_below_is_still_open(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', prs=[pull(1), pull(2, base='branch-1'), pull(3, base='gone')])
+        _, repos = self.observe()
+        prs = {pr['number']: pr for pr in repos['acme/parser']['pull_requests']}
+        self.assertEqual([prs[n]['base_open'] for n in (1, 2, 3)], [False, True, False])
+        self.assertFalse(repos['acme/parser']['quiet'])
+
     def test_first_improve_audit_is_due_and_architecture_starts_a_baseline(self):
         self.repo('acme/parser')
         self.repo('acme/units', prs=[pull(1)])

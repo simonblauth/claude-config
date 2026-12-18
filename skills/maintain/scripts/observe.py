@@ -254,8 +254,10 @@ def observe_repo(repo, charter, source, state, config, now):
     head = gh('api', f'repos/{repo}/commits/{info["branch"]}', '--jq', '.sha').strip()
 
     prs = []
-    for pr in gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
-                      'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'):
+    open_prs = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
+                       'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository')
+    open_heads = {pr['headRefName'] for pr in open_prs if not pr['isCrossRepository']}
+    for pr in open_prs:
         labels = [label['name'] for label in pr['labels']]
         agent = attributed(pr['body']) and not pr['isCrossRepository']
         escalated = 'ready-for-human' in labels
@@ -263,6 +265,10 @@ def observe_repo(repo, charter, source, state, config, now):
             'number': pr['number'], 'title': pr['title'], 'base': pr['baseRefName'], 'head': pr['headRefName'],
             'agent': agent, 'draft': pr['isDraft'], 'hold': 'hold' in labels,
             'stacked': pr['baseRefName'] != info['branch'], 'escalated': escalated,
+            # The pull request below a stacked one is still open, so this one cannot land yet.
+            'base_open': pr['baseRefName'] in open_heads,
+            # The gate leaves a draft or a held pull request alone, so a wake has nothing to do on it.
+            'parked': agent and (pr['isDraft'] or 'hold' in labels),
             # The question is asked and the owner has not answered: the next wake has nothing to add.
             'waiting_on_owner': agent and escalated and not owner_answered(repo, pr['number'], charter['owner']),
         })
@@ -300,7 +306,7 @@ def observe_repo(repo, charter, source, state, config, now):
         elif 'ready-for-human' in labels:
             issues['waiting_on_owner'].append(entry)
 
-    agent_prs = [pr for pr in prs if pr['agent'] and not pr['waiting_on_owner']]
+    agent_prs = [pr for pr in prs if pr['agent'] and not pr['waiting_on_owner'] and not pr['parked']]
     audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
     work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']

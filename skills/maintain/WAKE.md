@@ -22,7 +22,8 @@ For each repo, decide every pull request the observation marks `agent`, by [GATE
 
 - **A pull request marked `waiting_on_owner`:** it carries your question and the owner has not answered. Write nothing on it. It goes under "Needs you" with a link to the question it already has.
 - **An `escalated` pull request that is not `waiting_on_owner`:** the owner answered, in a comment or a review. Read the answer and act on it as the owner's decision, quoting it in your comment, and remove `ready-for-human`. An answer that leaves the question open is asked again once.
-
+- **A pull request marked `parked`:** it is a draft or carries `hold`. Write nothing on it.
+- **A stacked pull request with `base_open`, whose newest comment is your merge verdict and that has no commit since:** it waits for the one below it. Write nothing on it. It goes under "In progress".
 - **A stacked pull request whose lower one the owner merged:** work it as the "Stacking" part of [CHAIN.md](CHAIN.md) says.
 - **A pull request you sent back in an earlier wake, with no commit since:** its implementer is gone. It takes one run of step 4. Start that run yourself, because dispatch's selection skips an issue whose pull request is open: fill dispatch's preamble for `issue-to-pr` on its issue, and add that the pull request and its branch exist and that the send-back comment is the task.
 
@@ -50,7 +51,7 @@ Take the candidates repo by repo in the observation's order, oldest issue first.
 
 ## 5. Audit
 
-An audit is due where the observation says `due: true`: enough has changed since the last one. Whether the repo is settled enough to start it is your check, below. Run at most `max_audits` per wake, while the window and usage checks of step 4 hold. Start one only when its repo has no run of this wake still working and, at that moment, no open agent pull request other than ones that wait on the owner.
+An audit is due where the observation says `due: true`: enough has changed since the last one. Whether the repo is settled enough to start it is your check, below. Run at most `max_audits` per wake, while the window and usage checks of step 4 hold. Start one only when its repo has no run of this wake still working and, at that moment, every open agent pull request there waits: on the owner, as `parked`, or as a stacked one that step 2 writes nothing on.
 
 Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-architecture` (the `architecture` entry), one repo per audit. With `scope: changes`, add to the preamble that the audit covers the files changed between the entry's `since` commit and the default branch, and their direct callers. When the run reports, record it: `observe record --audit <kind> <repo> <sha>`, with the commit the audit's worktree was cut from. The issues an audit files wait for the next wake's triage.
 
