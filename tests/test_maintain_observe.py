@@ -30,7 +30,7 @@ INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --paginate --slurp'
 REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
 COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
            '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
-PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'
+PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
 FLEET = '''# Maintaining the fleet
@@ -62,10 +62,11 @@ def wrote(login, body, at, state=None):
     return entry
 
 
-def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False):
+def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None):
     return {
         'number': number, 'title': f'pr {number}', 'isDraft': draft, 'labels': [{'name': name} for name in labels],
-        'baseRefName': base, 'headRefName': f'branch-{number}', 'body': body, 'isCrossRepository': fork,
+        'baseRefName': base, 'headRefName': f'branch-{number}', 'headRefOid': sha or f'sha-{number}', 'body': body,
+        'isCrossRepository': fork,
     }
 
 
@@ -372,13 +373,66 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual([pr['parked'] for pr in repos['acme/parser']['pull_requests']], [True, True, False])
         self.assertTrue(repos['acme/parser']['quiet'])
 
-    def test_a_stacked_pull_request_says_whether_the_one_below_is_still_open(self):
+    def nexts(self, *prs):
         self.repo('acme/units')
-        self.repo('acme/parser', prs=[pull(1), pull(2, base='branch-1'), pull(3, base='gone')])
+        self.repo('acme/parser', prs=prs)
         _, repos = self.observe()
-        prs = {pr['number']: pr for pr in repos['acme/parser']['pull_requests']}
-        self.assertEqual([prs[n]['base_open'] for n in (1, 2, 3)], [False, True, False])
-        self.assertFalse(repos['acme/parser']['quiet'])
+        return {pr['number']: pr['next'] for pr in repos['acme/parser']['pull_requests']}, repos['acme/parser']
+
+    def verdict(self, pr, kind):
+        self.table[f'pr view {pr["number"]} -R Acme/Parser --json headRefOid,baseRefName'] = pr
+        self.run_script('record', '--verdict', 'Acme/Parser', str(pr['number']), kind)
+
+    def test_what_comes_next_for_a_pull_request_without_a_record(self):
+        self.nothing_written('acme/parser', 4)
+        nexts, _ = self.nexts(pull(1), pull(2, body='By hand.'), pull(3, draft=True),
+                              pull(4, labels=['ready-for-human']), pull(5, base='branch-1'), pull(6, base='gone'))
+        self.assertEqual(nexts, {1: 'gate', 2: None, 3: 'parked', 4: 'wait-owner', 5: 'gate', 6: 'unstack'})
+
+    def test_a_stacked_pull_request_with_its_verdict_waits_for_the_one_below(self):
+        self.nothing_written('acme/parser', 1)
+        below, stacked = pull(1, labels=['ready-for-human']), pull(2, base='branch-1')
+        self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
+        self.verdict(stacked, 'ready')
+        nexts, repo = self.nexts(below, stacked)
+        self.assertEqual(nexts, {1: 'wait-owner', 2: 'wait-below'})
+        self.assertTrue(repo['quiet'])
+        nexts, repo = self.nexts(below, pull(2, base='branch-1', sha='pushed'))
+        self.assertEqual(nexts[2], 'gate')
+        self.assertFalse(repo['quiet'])
+
+    def test_a_merged_lower_pull_request_is_remembered_after_github_moves_the_base(self):
+        self.verdict(pull(2, base='branch-1'), 'ready')
+        for moved in (pull(2), pull(2, sha='pushed')):
+            with self.subTest(moved=moved):
+                nexts, _ = self.nexts(moved)
+                self.assertEqual(nexts, {2: 'unstack'})
+        self.verdict(pull(2), 'sent-back')
+        self.assertEqual(self.nexts(pull(2))[0], {2: 'rerun'})
+
+    def test_a_sent_back_pull_request_takes_a_rerun_until_a_commit_arrives(self):
+        self.verdict(pull(1), 'sent-back')
+        self.assertEqual(self.nexts(pull(1))[0], {1: 'rerun'})
+        self.assertEqual(self.nexts(pull(1, sha='pushed'))[0], {1: 'gate'})
+
+    def test_an_answered_escalation_is_next_whatever_the_record_says(self):
+        self.verdict(pull(1), 'escalated')
+        question = wrote('ada', LINE + 'Merge?', '2026-01-05T01:00:00Z')
+        self.table[COMMENTS.format('acme/parser', 1)] = [[question, wrote('ada', 'yes', '2026-01-06T01:00:00Z')]]
+        self.table[REVIEWS.format('acme/parser', 1)] = [[]]
+        self.table[INLINE.format('acme/parser', 1)] = [[]]
+        self.assertEqual(self.nexts(pull(1, labels=['ready-for-human']))[0], {1: 'answered'})
+
+    def test_records_of_closed_pull_requests_are_dropped_and_unknown_verdicts_refused(self):
+        self.verdict(pull(1), 'sent-back')
+        self.verdict(pull(2), 'sent-back')
+        self.nexts(pull(2))
+        self.assertEqual(list(self.state()['verdicts']['acme/parser']), ['2'])
+        out = self.run_script('record', '--verdict', 'acme/parser', '2', 'merged', check=False)
+        self.assertNotEqual(out.returncode, 0)
+        out = self.run_script('record', '--verdict', 'acme/parser', '7', 'ready', check=False)
+        self.assertIn('cannot read acme/parser#7', out.stderr)
+        self.assertNotIn('Traceback', out.stderr)
 
     def test_first_improve_audit_is_due_and_architecture_starts_a_baseline(self):
         self.repo('acme/parser')

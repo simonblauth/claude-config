@@ -7,6 +7,9 @@
     observe.py window                         whether new work may start now (exit 0) or not (exit 1)
     observe.py record --served REPO...        mark repos as served by this wake
     observe.py record --audit KIND REPO SHA   mark an audit of KIND (improve, architecture) as done at SHA
+    observe.py record --verdict REPO NUMBER KIND
+                                              remember the gate's verdict (sent-back, escalated, ready) on an
+                                              open pull request, with its head commit and its base
 
 Reads `[maintain]` in $XDG_CONFIG_HOME/claude-config/config.toml and keeps its own state in
 $XDG_STATE_HOME/claude-config/maintain.json. It reads GitHub through `gh` and writes nothing there.
@@ -64,7 +67,7 @@ def load_config():
 
 def load_state():
     path = state_path()
-    return json.loads(path.read_text()) if path.exists() else {'served': {}, 'audits': {}}
+    return {'served': {}, 'audits': {}, 'verdicts': {}, **(json.loads(path.read_text()) if path.exists() else {})}
 
 
 def save_state(state):
@@ -245,6 +248,35 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
     return status
 
 
+VERDICTS = ('sent-back', 'escalated', 'ready')
+
+
+def what_next(pr, record, default_branch, open_heads):
+    """What a wake does with an agent's open pull request. The wake's own record is its memory of it.
+
+    Labels and comments alone do not say what the gate decided, and after GitHub moves a pull request off
+    a deleted base branch they do not say it was stacked.
+    """
+    if pr['parked']:
+        return 'parked'
+    if pr['waiting_on_owner']:
+        return 'wait-owner'
+    if pr['escalated']:
+        return 'answered'
+    below = next((base for base in ((record or {}).get('base'), pr['base']) if base and base != default_branch), None)
+    if below and below not in open_heads:
+        return 'unstack'
+    if record and record['sha'] == pr['sha']:
+        if record['verdict'] == 'sent-back':
+            return 'rerun'
+        if record['verdict'] == 'ready' and below:
+            return 'wait-below'
+    return 'gate'
+
+
+WAITS = ('parked', 'wait-owner', 'wait-below')
+
+
 def observe_repo(repo, charter, source, state, config, now):
     info = gh_json('api', f'repos/{repo}', '--jq', '{branch: .default_branch, archived: .archived}', missing_ok=True)
     if info is None:
@@ -255,23 +287,28 @@ def observe_repo(repo, charter, source, state, config, now):
 
     prs = []
     open_prs = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
-                       'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository')
+                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository')
     open_heads = {pr['headRefName'] for pr in open_prs if not pr['isCrossRepository']}
+    # A record outlives its pull request only until the next observation.
+    records = state['verdicts'][same(repo)] = {
+        number: record for number, record in state['verdicts'].get(same(repo), {}).items()
+        if int(number) in {pr['number'] for pr in open_prs}}
     for pr in open_prs:
         labels = [label['name'] for label in pr['labels']]
         agent = attributed(pr['body']) and not pr['isCrossRepository']
         escalated = 'ready-for-human' in labels
+        record = records.get(str(pr['number']))
         prs.append({
             'number': pr['number'], 'title': pr['title'], 'base': pr['baseRefName'], 'head': pr['headRefName'],
+            'sha': pr['headRefOid'],
             'agent': agent, 'draft': pr['isDraft'], 'hold': 'hold' in labels,
             'stacked': pr['baseRefName'] != info['branch'], 'escalated': escalated,
-            # The pull request below a stacked one is still open, so this one cannot land yet.
-            'base_open': pr['baseRefName'] in open_heads,
             # The gate leaves a draft or a held pull request alone, so a wake has nothing to do on it.
             'parked': agent and (pr['isDraft'] or 'hold' in labels),
             # The question is asked and the owner has not answered: the next wake has nothing to add.
             'waiting_on_owner': agent and escalated and not owner_answered(repo, pr['number'], charter['owner']),
         })
+        prs[-1]['next'] = what_next(prs[-1], record, info['branch'], open_heads) if agent else None
 
     issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [],
               'waiting_on_reporter': [], 'unsorted': []}
@@ -306,7 +343,7 @@ def observe_repo(repo, charter, source, state, config, now):
         elif 'ready-for-human' in labels:
             issues['waiting_on_owner'].append(entry)
 
-    agent_prs = [pr for pr in prs if pr['agent'] and not pr['waiting_on_owner'] and not pr['parked']]
+    agent_prs = [pr for pr in prs if pr['agent'] and pr['next'] not in WAITS]
     audits = {kind: audit_status(repo, kind, head, state, config, now, improve_backlog)
               for kind in ('improve', 'architecture')}
     work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']
@@ -395,6 +432,7 @@ def main(argv=None):
     record = commands.add_parser('record')
     record.add_argument('--served', nargs='+', metavar='REPO')
     record.add_argument('--audit', nargs=3, metavar=('KIND', 'REPO', 'SHA'))
+    record.add_argument('--verdict', nargs=3, metavar=('REPO', 'NUMBER', 'KIND'))
     args = parser.parse_args(argv)
     config, state = load_config(), load_state()
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -411,6 +449,16 @@ def main(argv=None):
             if kind not in ('improve', 'architecture'):
                 parser.error(f'unknown audit kind {kind}')
             state['audits'].setdefault(same(repo), {})[kind] = {'sha': sha, 'date': now.isoformat(timespec='seconds')}
+        if args.verdict:
+            repo, number, kind = args.verdict
+            if kind not in VERDICTS:
+                parser.error(f'unknown verdict {kind}: one of {", ".join(VERDICTS)}')
+            try:
+                pr = gh_json('pr', 'view', number, '-R', repo, '--json', 'headRefOid,baseRefName')
+            except ReadFailed as failure:
+                raise SystemExit(f'cannot read {repo}#{number}, so nothing is recorded: {failure}')
+            state['verdicts'].setdefault(same(repo), {})[str(int(number))] = {
+                'verdict': kind, 'sha': pr['headRefOid'], 'base': pr['baseRefName']}
         save_state(state)
         return 0
     if not config['charters']:
