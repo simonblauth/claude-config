@@ -30,7 +30,12 @@ For each repo, take every pull request the observation marks `agent` by its `nex
 | `wait-below` | It is stacked, carries your verdict, and the pull request below it is still open. Write nothing on it. It goes under "In progress". |
 | `rerun` | You sent it back and no commit came: its implementer is gone. It takes one run of step 4. Start that run yourself, because dispatch's selection skips an issue whose pull request is open: fill dispatch's preamble for `issue-to-pr` on its issue, and add that the pull request and its branch exist and that the send-back comment is the task. |
 
-**A pull request with `below_gone: true`** was stacked on one that is no longer open. Deal with that first, whatever its `next`, unless it is `parked`. When the lower one merged, do what the "Stacking" part of [CHAIN.md](CHAIN.md) says for a merged lower pull request. When it was closed without a merge, escalate, and that is this pull request's verdict. Then run `observe record --unstacked <repo> <number>`, and go on with its `next`.
+**A pull request with `below_gone: true`** was stacked on one that is no longer open. Unless it is `parked`, this replaces its `next` for this wake:
+
+- **The lower one merged:** do what the "Stacking" part of [CHAIN.md](CHAIN.md) says for a merged lower pull request. That is its one decision of this wake. With `next: answered`, the owner's answer goes into that decision as the `answered` row says. With `next: wait-owner`, only set its base as that part says, and write nothing: its question stands.
+- **The lower one was closed without a merge:** escalate, naming the closed pull request, and with `next: answered` the answer the owner gave before. A pull request with `next: wait-owner` gets that as a comment under its open question.
+
+Then run `observe record --unstacked <repo> <number>`.
 
 **Record each verdict that leaves a pull request open**, right after the gate's comment, in this step and in step 4: `observe record --verdict <repo> <number> <kind>`, where the kind is `sent-back`, `escalated`, `ready` for a merge verdict on a pull request that cannot merge yet, or `settled` as the `answered` row says. The record is the next wake's memory: without it that wake gates the pull request again.
 
