@@ -7,6 +7,7 @@
     observe.py window                         whether new work may start now (exit 0) or not (exit 1)
     observe.py record --served REPO...        mark repos as served by this wake
     observe.py record --audit KIND REPO SHA   mark an audit of KIND (improve, architecture) as done at SHA
+    observe.py record --release REPO NUMBER   remember the issue that asks for a batched repo's release
     observe.py record --unstacked REPO NUMBER  remember that a wake dealt with the pull request below this
                                               one being gone
     observe.py record --verdict REPO NUMBER KIND
@@ -69,7 +70,7 @@ def load_config():
 
 def load_state():
     path = state_path()
-    return {'served': {}, 'audits': {}, 'verdicts': {}, **(json.loads(path.read_text()) if path.exists() else {})}
+    return {'served': {}, 'audits': {}, 'verdicts': {}, 'releases': {}, **(json.loads(path.read_text()) if path.exists() else {})}
 
 
 def save_state(state):
@@ -116,6 +117,10 @@ def field(text, name):
     return match.group(1).strip() if match else None
 
 
+class CharterError(Exception):
+    """A charter says something this script cannot act on."""
+
+
 def parse_charter(text, repo):
     """The parts of a charter this script acts on. The maintainer agent reads the rest itself."""
     scope = section(text, 'Scope')
@@ -124,10 +129,14 @@ def parse_charter(text, repo):
     for repo_line in re.findall(rf'^\s*[-*]\s*`?({REPO})`?\s*$', scope, re.M):
         repos.setdefault(same(repo_line), repo_line)
     autonomy = section(text, 'Autonomy')
+    releases = (field(scope, 'Releases') or 'per change').replace('`', '').strip().lower()
+    if releases not in ('per change', 'batched'):
+        raise CharterError(f'Releases is `per change` or `batched`, not {releases!r}')
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
         'owner': login(field(scope, 'Owner') or ''),
         'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
+        'releases': releases,
         'repos': list(repos.values()) or [repo],
         'autonomy': default.group(1) if default else 'shadow',
         'autonomy_by_repo': {same(name): level for name, level in
@@ -145,10 +154,12 @@ def login(text):
     return text.strip().strip('`').lstrip('@')
 
 
+RAW = ('-H', 'Accept: application/vnd.github.raw')
+
+
 def fetch_charter(repo):
     """The repo's charter, or None when it has none."""
-    return gh('api', f'repos/{repo}/contents/MAINTAINING.md', '-H', 'Accept: application/vnd.github.raw',
-              missing_ok=True)
+    return gh('api', f'repos/{repo}/contents/MAINTAINING.md', *RAW, missing_ok=True)
 
 
 def is_requester(author, association, charter):
@@ -286,6 +297,47 @@ def what_follows(pr, record, sits_on, open_heads, below_gone):
 
 
 WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
+VERSION_FILES = ('Project.toml', 'pyproject.toml')
+
+
+def unreleased(repo, branch):
+    """Numbers of the agent's pull requests merged since the repo's version last changed.
+
+    Empty for a repo that states no version. Reads the last 20 commits of the version file: when the version
+    is older than those, the oldest of them stands in for the commit that changed it.
+    """
+    for path in VERSION_FILES:
+        history = gh_json('api', f'repos/{repo}/commits?path={path}&sha={branch}&per_page=20', '--jq',
+                          '[.[] | {sha, date: .commit.committer.date}]')
+        if not history:
+            continue
+
+        def version(commit):
+            text = gh('api', f'repos/{repo}/contents/{path}?ref={commit["sha"]}', *RAW, missing_ok=True)
+            found = re.search(r'^version\s*=\s*["\'](.+?)["\']', text or '', re.M)
+            return found.group(1) if found else None
+
+        current = version(history[0])
+        if current is None:
+            return []
+        changed = history[0]
+        for commit in history[1:]:
+            if version(commit) != current:
+                break
+            changed = commit
+        # The pull request that brought the change is released with it, and so is all that merged before it did.
+        brought = gh_json('api', f'repos/{repo}/commits/{changed["sha"]}/pulls', '--jq', '[.[] | {number, merged_at}]')
+        since = max([changed['date'], *(pr['merged_at'] for pr in brought if pr['merged_at'])], key=stamp)
+        merged = gh_json('pr', 'list', '-R', repo, '--state', 'merged', '--base', branch, '--limit', '100',
+                         '--json', 'number,body,mergedAt')
+        return sorted(pr['number'] for pr in merged
+                      if attributed(pr['body']) and stamp(pr['mergedAt']) > stamp(since)
+                      and pr['number'] not in {pr['number'] for pr in brought})
+    return []
+
+
+def stamp(text):
+    return datetime.datetime.fromisoformat(text.replace('Z', '+00:00'))
 
 
 def observe_repo(repo, charter, source, state, config, now):
@@ -298,7 +350,8 @@ def observe_repo(repo, charter, source, state, config, now):
 
     prs = []
     open_prs = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
-                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository')
+                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,'
+                       'closingIssuesReferences')
     open_heads = {pr['headRefName'] for pr in open_prs if not pr['isCrossRepository']}
     # A record outlives its pull request only until the next observation.
     records = state['verdicts'][same(repo)] = {
@@ -324,10 +377,11 @@ def observe_repo(repo, charter, source, state, config, now):
 
     issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [],
               'waiting_on_reporter': [], 'unsorted': []}
-    improve_backlog = 0
+    improve_backlog, open_issues = 0, set()
     for issue in gh_list(f'repos/{repo}/issues?state=open'):
         if 'pull_request' in issue:
             continue
+        open_issues.add(issue['number'])
         labels = {label['name'].lower() for label in issue['labels']}
         author = issue['user']['login']
         entry = {
@@ -360,8 +414,23 @@ def observe_repo(repo, charter, source, state, config, now):
               for kind in ('improve', 'architecture')}
     work = bool(agent_prs or issues['untriaged'] or issues['replied'] or issues['ready']
                 or any(audit['due'] for audit in audits.values()))
+    # A release takes a wake of its own, decided here: nothing else of the agent's is in flight, so nothing
+    # merges between this list and the release. Without it a later wake would pass the repo by.
+    waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
+    # The issue a wake asked for the release with holds the next one back for as long as it is open.
+    release_issue = state['releases'].get(same(repo))
+    if release_issue not in open_issues:
+        release_issue = state['releases'].pop(same(repo), None) and None
+    # A pull request a wake writes nothing on, such as a draft or a settled one, holds no release back.
+    in_flight = any(pr['agent'] and pr['next'] not in ('parked', 'settled') for pr in prs)
+    release_due = bool(waits_for_release) and not work and not in_flight and release_issue is None
+    # A claimed release issue with no pull request may be a run that died: only a wake that looks can tell.
+    has_pull_request = any(closed['number'] == release_issue for pr in open_prs for closed in pr['closingIssuesReferences'])
+    release_stuck = release_issue in {entry['number'] for entry in issues['claimed']} and not has_pull_request
+    work = work or release_due or release_stuck
     return {
         'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
+        'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due, 'release_issue': release_issue,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,
@@ -374,17 +443,22 @@ def observe(config, state, now):
     except ReadFailed as failure:
         # Without this, a lost login would read as every charter missing.
         raise SystemExit(f'gh cannot reach GitHub ({failure}): check `gh auth status`')
-    charters, covered, errors = {}, {}, []
+    charters, covered, errors, unusable = {}, {}, [], set()
     for charter_repo in config['charters']:
         try:
             text = fetch_charter(charter_repo)
         except ReadFailed as failure:
             errors.append({'charter': charter_repo, 'error': f'cannot read its MAINTAINING.md: {failure}'})
+            unusable.add(same(charter_repo))
             continue
         if text is None:
             errors.append({'charter': charter_repo, 'error': 'no MAINTAINING.md on the default branch'})
             continue
-        charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
+        try:
+            charters[same(charter_repo)] = (charter_repo, parse_charter(text, charter_repo))
+        except CharterError as failure:
+            errors.append({'charter': charter_repo, 'error': str(failure)})
+            unusable.add(same(charter_repo))
     for source, charter in charters.values():
         for repo in charter['repos']:
             if same(repo) in covered and same(repo) not in charters:
@@ -394,6 +468,9 @@ def observe(config, state, now):
     repos = []
     for key, (repo, charter, source) in covered.items():
         # A repo's own charter replaces a shared one for that repo, whether or not the config names it.
+        if key in unusable:
+            # Its own charter is there and already reported: the shared one does not stand in for it.
+            continue
         if key in charters:
             repo, charter = charters[key]
             source = repo
@@ -405,7 +482,11 @@ def observe(config, state, now):
                 errors.append({'charter': repo, 'error': f'cannot read its MAINTAINING.md: {failure}'})
                 continue
             if own is not None:
-                charter, source = parse_charter(own, repo), repo
+                try:
+                    charter, source = parse_charter(own, repo), repo
+                except CharterError as failure:
+                    errors.append({'charter': repo, 'error': str(failure)})
+                    continue
         if same(repo) not in map(same, charter['repos']):
             # Every observed repo is named by the Scope of the charter that governs it.
             errors.append({'charter': source, 'error': f'its Scope does not list {repo}, so no charter governs {repo}'})
@@ -446,6 +527,7 @@ def main(argv=None):
     record.add_argument('--audit', nargs=3, metavar=('KIND', 'REPO', 'SHA'))
     record.add_argument('--verdict', nargs=3, metavar=('REPO', 'NUMBER', 'KIND'))
     record.add_argument('--unstacked', nargs=2, metavar=('REPO', 'NUMBER'))
+    record.add_argument('--release', nargs=2, metavar=('REPO', 'NUMBER'))
     args = parser.parse_args(argv)
     config, state = load_config(), load_state()
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -462,6 +544,8 @@ def main(argv=None):
             if kind not in ('improve', 'architecture'):
                 parser.error(f'unknown audit kind {kind}')
             state['audits'].setdefault(same(repo), {})[kind] = {'sha': sha, 'date': now.isoformat(timespec='seconds')}
+        if args.release:
+            state['releases'][same(args.release[0])] = int(args.release[1])
         if args.verdict and args.verdict[2] not in VERDICTS:
             parser.error(f'unknown verdict {args.verdict[2]}: one of {", ".join(VERDICTS)}')
         for repo, number, *verdict in filter(None, (args.verdict, args.unstacked)):

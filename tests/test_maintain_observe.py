@@ -30,7 +30,8 @@ INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --paginate --slurp'
 REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --paginate --slurp'
 COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
            '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
-PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository'
+HISTORY = 'api repos/{}/commits?path={}&sha=main&per_page=20 --jq [.[] | {{sha, date: .commit.committer.date}}]'
+PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,closingIssuesReferences'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
 FLEET = '''# Maintaining the fleet
@@ -62,11 +63,11 @@ def wrote(login, body, at, state=None):
     return entry
 
 
-def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None):
+def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None, closes=()):
     return {
         'number': number, 'title': f'pr {number}', 'isDraft': draft, 'labels': [{'name': name} for name in labels],
         'baseRefName': base, 'headRefName': f'branch-{number}', 'headRefOid': sha or f'sha-{number}', 'body': body,
-        'isCrossRepository': fork,
+        'isCrossRepository': fork, 'closingIssuesReferences': [{'number': closed} for closed in closes],
     }
 
 
@@ -99,6 +100,20 @@ class ObserveTests(unittest.TestCase):
         self.table[f'api repos/{name}/commits/main --jq .sha'] = head + '\n'
         self.table[f'pr list -R {name} --state open --limit 1000 --json {PR_FIELDS}'] = list(prs)
         self.table[f'api repos/{name}/issues?state=open&per_page=100 --paginate --slurp'] = [list(issues)]
+        for path in ('Project.toml', 'pyproject.toml'):
+            self.table[HISTORY.format(name, path)] = []
+
+    def versions(self, name, history, merged=(), brought=(), path='Project.toml'):
+        """The repo's version file, newest commit first as (sha, date, version), and its merged pull requests."""
+        self.table[HISTORY.format(name, path)] = [{'sha': sha, 'date': date} for sha, date, _ in history]
+        for sha, _, version in history:
+            self.table[f'api repos/{name}/contents/{path}?ref={sha} {RAW}'] = (
+                f'name = "x"\nversion = "{version}"\n' if version else 'name = "x"\n')
+        self.table[f'api repos/{name}/commits/{history[0][0]}/pulls --jq [.[] | {{number, merged_at}}]'] = list(brought)
+        for sha, _, _ in history[1:]:
+            self.table[f'api repos/{name}/commits/{sha}/pulls --jq [.[] | {{number, merged_at}}]'] = list(brought)
+        self.table[f'pr list -R {name} --state merged --base main --limit 100 --json number,body,mergedAt'] = [
+            {'number': number, 'body': body, 'mergedAt': at} for number, body, at in merged]
 
     def nothing_written(self, name, number):
         for path in (COMMENTS, REVIEWS, INLINE):
@@ -238,6 +253,132 @@ class ObserveTests(unittest.TestCase):
                 self.assertEqual(repos['acme/parser']['owner'], 'Ada')
                 got = [entry['number'] for entry in repos['acme/parser']['issues']['untriaged'] if entry['requester']]
                 self.assertEqual(got, requesters)
+
+    def test_releases_are_per_change_unless_the_charter_batches_them(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.assertEqual(self.observe()[1]['acme/parser']['releases'], 'per change')
+        self.answer('acme/maintaining', FLEET.replace('Requesters:', 'Releases: `Batched`\nRequesters:'))
+        self.assertEqual(self.observe()[1]['acme/parser']['releases'], 'batched')
+        self.answer('acme/maintaining', FLEET.replace('Requesters:', 'Releases: weekly\nRequesters:'))
+        result, repos = self.observe()
+        self.assertEqual(repos, {})
+        self.assertIn('Releases', result['errors'][0]['error'])
+
+    def test_a_bad_own_charter_is_one_error_and_the_shared_one_does_not_stand_in(self):
+        bad = '## Scope\nOwner: ada\nReleases: weekly\n- acme/parser\n\n## Autonomy\nmerge\n'
+        for charters in ('"acme/maintaining"', '"acme/maintaining", "acme/parser"'):
+            with self.subTest(charters=charters):
+                self.config(f'charters = [{charters}]')
+                self.answer('acme/parser', bad)
+                self.repo('acme/parser')
+                self.repo('acme/units')
+                result, repos = self.observe()
+                self.assertEqual(list(repos), ['acme/units'])
+                self.assertEqual([error['charter'] for error in result['errors']], ['acme/parser'])
+        self.table[f'api repos/acme/parser/contents/MAINTAINING.md {RAW}'] = {'fails': 'HTTP 502'}
+        result, repos = self.observe()
+        self.assertEqual(list(repos), ['acme/units'])
+        self.assertEqual([error['charter'] for error in result['errors']], ['acme/parser'])
+
+    def batched(self):
+        self.answer('acme/maintaining', FLEET.replace('Requesters:', 'Releases: batched\nRequesters:'))
+        for name in ('acme/parser', 'acme/units'):
+            self.repo(name)
+            self.run_script('record', '--audit', 'improve', name, 'h1')
+
+    def test_merged_work_since_the_version_changed_keeps_a_batched_repo_from_being_quiet(self):
+        self.batched()
+        history = [('c3', '2026-03-01T00:00:00Z', '1.2.0'), ('c2', '2026-02-01T00:00:00Z', '1.2.0'),
+                   ('c1', '2026-01-01T00:00:00Z', '1.1.0')]
+        merged = [(9, LINE, '2026-03-05T00:00:00Z'), (8, 'by a person', '2026-03-04T00:00:00Z'),
+                  (7, LINE, '2026-02-10T00:00:00Z'), (6, LINE, '2026-02-03T00:00:00Z'),
+                  (4, LINE, '2026-02-02T00:00:00Z'), (5, LINE, '2026-01-15T00:00:00Z')]
+        # Pull request 6 brought the version change and merged two days after its commit was written.
+        # Pull request 4 merged in between, so the release holds it.
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
+        self.assertTrue(repos['acme/parser']['release_due'])
+        self.assertFalse(repos['acme/parser']['quiet'])
+        self.assertFalse(repos['acme/units']['release_due'])
+        # The release takes a wake of its own: with other work in the repo it is not due yet.
+        for label in ('ready-for-agent', 'needs-triage'):
+            with self.subTest(label=label):
+                self.repo('acme/parser', issues=[issue(20, labels=[label])])
+                self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+                _, repos = self.observe()
+                self.assertFalse(repos['acme/parser']['release_due'])
+                self.assertFalse(repos['acme/parser']['quiet'])
+        # Once a wake has asked for the release, the open issue holds the next one back, whatever its label.
+        for labels, quiet in ((['ready-for-human'], True), (['needs-info'], True), (['agent:claimed'], False)):
+            with self.subTest(labels=labels):
+                self.repo('acme/parser', issues=[issue(20, labels=labels)])
+                self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+                self.run_script('record', '--release', 'Acme/Parser', '20')
+                _, repos = self.observe()
+                self.assertEqual(repos['acme/parser']['release_issue'], 20)
+                self.assertFalse(repos['acme/parser']['release_due'])
+                # A claimed release issue with no pull request may be a run that died: a wake has to look.
+                self.assertEqual(repos['acme/parser']['quiet'], quiet)
+        # With its pull request open the claim is alive, however that pull request waits.
+        self.repo('acme/parser', issues=[issue(20, labels=['agent:claimed'])], prs=[pull(30, draft=True, closes=[20])])
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.assertTrue(self.observe()[1]['acme/parser']['quiet'])
+        # Another pull request that waits does not hide a release run that died.
+        self.repo('acme/parser', issues=[issue(20, labels=['agent:claimed'])], prs=[pull(31, labels=['ready-for-human'])])
+        self.nothing_written('acme/parser', 31)
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.assertFalse(self.observe()[1]['acme/parser']['quiet'])
+        # The record goes with the issue.
+        self.repo('acme/parser')
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        _, repos = self.observe()
+        self.assertIsNone(repos['acme/parser']['release_issue'])
+        self.assertTrue(repos['acme/parser']['release_due'])
+        self.assertNotIn('acme/parser', self.state()['releases'])
+        # An open pull request that waits holds the release back, so the repo has nothing a wake can do.
+        self.repo('acme/parser', prs=[pull(11, labels=['ready-for-human'])])
+        self.nothing_written('acme/parser', 11)
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [7, 9])
+        self.assertFalse(repos['acme/parser']['release_due'])
+        self.assertTrue(repos['acme/parser']['quiet'])
+        # A pull request a wake writes nothing on holds no release back: a draft, a held or a settled one.
+        self.repo('acme/parser', prs=[pull(12, draft=True), pull(13)])
+        self.versions('acme/parser', history, merged, brought=[{'number': 6, 'merged_at': '2026-02-03T00:00:00Z'}])
+        self.table[f'pr view 13 -R Acme/Parser --json headRefOid,baseRefName'] = {
+            'headRefOid': 'sha-13', 'baseRefName': 'main'}
+        self.run_script('record', '--verdict', 'Acme/Parser', '13', 'settled')
+        self.assertTrue(self.observe()[1]['acme/parser']['release_due'])
+        # A due audit comes first: what it files may belong in the release.
+        self.config('charters = ["acme/maintaining"]\nimprove_lines = 100\nimprove_days = 0')
+        self.table[f'api repos/acme/parser/commits/main --jq .sha'] = 'h2\n'
+        self.table[COMPARE.format('acme/parser', 'h1', 'h2')] = {'lines': 100000, 'files': 5}
+        self.assertFalse(self.observe()[1]['acme/parser']['release_due'])
+        self.assertEqual(repos['acme/units']['unreleased'], [])
+        self.assertTrue(repos['acme/units']['quiet'])
+
+    def test_a_repo_with_nothing_merged_since_its_version_changed_is_quiet(self):
+        self.batched()
+        self.versions('acme/parser', [('c2', '2026-02-01T00:00:00Z', '1.2.0'), ('c1', '2026-01-01T00:00:00Z', '1.1.0')],
+                      [(5, LINE, '2026-01-15T00:00:00Z')], path='pyproject.toml')
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [])
+        self.assertTrue(repos['acme/parser']['quiet'])
+
+    def test_unreleased_work_is_only_looked_for_where_releases_are_batched_and_a_version_exists(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        history = [('c1', '2026-01-01T00:00:00Z', '1.1.0')]
+        self.versions('acme/parser', history, [(5, LINE, '2026-01-15T00:00:00Z')])
+        self.assertEqual(self.observe()[1]['acme/parser']['unreleased'], [])
+        self.batched()
+        self.versions('acme/parser', [('c1', '2026-01-01T00:00:00Z', None)], [(5, LINE, '2026-01-15T00:00:00Z')])
+        _, repos = self.observe()
+        self.assertEqual(repos['acme/parser']['unreleased'], [])
+        self.assertTrue(repos['acme/parser']['quiet'])
 
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
