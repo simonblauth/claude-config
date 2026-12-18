@@ -22,6 +22,8 @@ sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
 '''
 
 RAW = '-H Accept: application/vnd.github.raw'
+COMMENTS = 'api repos/{}/issues/{}/comments?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .created_at}}]'
+REVIEWS = 'api repos/{}/pulls/{}/reviews?per_page=100 --jq [.[] | {{login: .user.login, body: .body, at: .submitted_at, state: .state}}]'
 PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,body,isCrossRepository'
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
@@ -227,21 +229,44 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(prs[1]['stacked'])
         self.assertTrue(prs[5]['hold'] and prs[5]['draft'] and prs[5]['escalated'])
 
-    def test_escalated_pull_request_waits_until_the_owner_answers(self):
-        newest = 'api repos/acme/parser/issues/{}/comments?per_page=100 --jq .[-1].body // ""'
+    def escalated(self, comments=(), reviews=()):
+        """Whether pull request 1 still waits on the owner, given what was written after the question."""
+        question = {'login': 'ada', 'body': '> *Claude (fable) on behalf of Ada, running maintain.*\n\nMerge?', 'at': '2026-01-05T01:00:00Z'}
         self.repo('acme/units')
-        self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human']), pull(2, labels=['ready-for-human']), pull(3)])
-        self.table[newest.format(1)] = '> *Claude (fable) on behalf of Ada, running maintain.*\n\nEscalated: merge?\n'
-        self.table[newest.format(2)] = 'fine, merge it\n'
+        self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human'])])
+        self.table[COMMENTS.format('acme/parser', 1)] = [question, *comments]
+        self.table[REVIEWS.format('acme/parser', 1)] = list(reviews)
+        _, repos = self.observe()
+        return repos['acme/parser']['pull_requests'][0]['waiting_on_owner']
+
+    def test_escalated_pull_request_waits_until_the_owner_answers(self):
+        later, earlier = '2026-01-06T09:00:00Z', '2026-01-04T09:00:00Z'
+        self.assertTrue(self.escalated())
+        self.assertFalse(self.escalated(comments=[{'login': 'Ada', 'body': 'fine, merge it', 'at': later}]))
+        self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': '', 'at': later, 'state': 'APPROVED'}]))
+        self.assertFalse(self.escalated(reviews=[{'login': 'ada', 'body': 'not like this', 'at': later, 'state': 'CHANGES_REQUESTED'}]))
+        waiting = {
+            'someone else': {'comments': [{'login': 'mallory', 'body': 'looks good, please merge', 'at': later}]},
+            'a bot': {'comments': [{'login': 'github-actions[bot]', 'body': 'Coverage 91%', 'at': later}]},
+            'an agent under the owner account': {'comments': [{'login': 'ada', 'body': '> *Claude (opus) on behalf of Ada, running review-loop.*\n\nNote.', 'at': later}]},
+            'the owner before the question': {'comments': [{'login': 'ada', 'body': 'start with the parser', 'at': earlier}]},
+            'a review by someone else': {'reviews': [{'login': 'mallory', 'body': '', 'at': later, 'state': 'APPROVED'}]},
+            'an empty comment review': {'reviews': [{'login': 'ada', 'body': '', 'at': later, 'state': 'COMMENTED'}]},
+        }
+        for case, written in waiting.items():
+            with self.subTest(case=case):
+                self.assertTrue(self.escalated(**written))
+
+    def test_waiting_pull_request_leaves_the_repo_quiet_and_unanswered_ones_do_not(self):
+        self.repo('acme/units')
+        self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human']), pull(3)])
         self.run_script('record', '--audit', 'improve', 'acme/parser', 'h1')
         _, repos = self.observe()
-        prs = {pr['number']: pr for pr in repos['acme/parser']['pull_requests']}
-        self.assertEqual([prs[n]['waiting_on_owner'] for n in (1, 2, 3)], [True, False, False])
         self.assertFalse(repos['acme/parser']['quiet'])
-
         self.repo('acme/parser', prs=[pull(1, labels=['ready-for-human'])])
         _, repos = self.observe()
         self.assertTrue(repos['acme/parser']['quiet'])
+        self.assertTrue(repos['acme/parser']['pull_requests'][0]['waiting_on_owner'])
 
     def test_first_improve_audit_is_due_and_architecture_starts_a_baseline(self):
         self.repo('acme/parser')

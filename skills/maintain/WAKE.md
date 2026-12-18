@@ -21,7 +21,7 @@ Each repo entry names its `charter`: the repo whose `MAINTAINING.md` governs it.
 For each repo, decide every pull request the observation marks `agent`, by [GATE.md](GATE.md). These cases come first:
 
 - **A pull request marked `waiting_on_owner`:** it carries your question and the owner has not answered. Write nothing on it. It goes under "Needs you" with a link to the question it already has.
-- **An `escalated` pull request that is not `waiting_on_owner`:** the owner answered. Read the answer and act on it as the owner's decision, quoting it in your comment, and remove `ready-for-human`. An answer that leaves the question open is asked again once.
+- **An `escalated` pull request that is not `waiting_on_owner`:** the owner answered, in a comment or a review. Read the answer and act on it as the owner's decision, quoting it in your comment, and remove `ready-for-human`. An answer that leaves the question open is asked again once.
 
 - **A stacked pull request whose lower one the owner merged:** work it as the "Stacking" part of [CHAIN.md](CHAIN.md) says.
 - **A pull request you sent back in an earlier wake, with no commit since:** its implementer is gone. It takes one run of step 4. Start that run yourself, because dispatch's selection skips an issue whose pull request is open: fill dispatch's preamble for `issue-to-pr` on its issue, and add that the pull request and its branch exist and that the send-back comment is the task.
