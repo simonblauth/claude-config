@@ -5,7 +5,7 @@
 """Vendor, install and drift-check Claude Code and Codex skills.
 
   vendor [name ...]   fetch upstream into skills/, record sha, copy licenses
-  install --target claude|codex|all   copy instructions, skills and settings
+  install --target claude|codex|antigravity|all   copy instructions, skills and settings
   check [--daily]     report upstream and local drift, change nothing
 
 Nothing is symlinked and nothing auto-applies. Windows, WSL and Linux take
@@ -41,9 +41,16 @@ CACHE = REPO / ".cache"
 LICENSES = REPO / "licenses"
 NOTICE = REPO / "NOTICE.md"
 
+TARGETS = ("claude", "codex", "antigravity")
 HEADER = "# canonical\trepo\tpath\tref\tsha\tcontent"
 MANIFEST_NAME = ".claude-config-manifest.json"
+MANIFESTS = {"claude": MANIFEST_NAME, "codex": ".codex-config-manifest.json",
+             "antigravity": ".antigravity-config-manifest.json"}
 STAMP_NAME = ".claude-config-stamp"
+STAMPS = {"claude": STAMP_NAME, "codex": ".codex-config-stamp",
+          "antigravity": ".antigravity-config-stamp"}
+CONFIG_ENVS = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "antigravity": "ANTIGRAVITY_CONFIG_DIR"}
+DEFAULT_CONFIG_DIRS = {"claude": (".claude",), "codex": (".codex",), "antigravity": (".gemini", "config")}
 LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING")
 COPYRIGHT = re.compile(r"^[ \t]*(Copyright\b.*?)[ \t]*$", re.MULTILINE)
 
@@ -53,14 +60,16 @@ def today() -> str:
 
 
 def config_dir(target: str = "claude") -> Path:
-    env = os.environ.get("CLAUDE_CONFIG_DIR" if target == "claude" else "CODEX_HOME")
-    return Path(env).expanduser().resolve() if env else Path.home() / f".{target}"
+    env = os.environ.get(CONFIG_ENVS[target])
+    return Path(env).expanduser().resolve() if env else Path.home().joinpath(*DEFAULT_CONFIG_DIRS[target])
 
 
 def install_roots(target: str) -> dict[str, Path]:
     cfg = config_dir(target)
     if target == "claude":
         return {"config": cfg}
+    if target == "antigravity":
+        return {"plugin": cfg / "plugins" / "claude-config"}
     skills = os.environ.get("CODEX_SKILLS_DIR")
     return {"config": cfg, "skills": Path(skills).expanduser().resolve() if skills
             else Path.home() / ".agents" / "skills"}
@@ -374,7 +383,7 @@ def cmd_vendor(args) -> int:
             for layer in ("content", "compat/shared"):
                 if apply_patch(source.name, stage, layer):
                     layers.append(layer)
-            for target in ("claude", "codex"):
+            for target in TARGETS:
                 rendered = Path(tmp) / target / source.name
                 shutil.copytree(stage, rendered)
                 apply_patch(source.name, rendered, f"compat/{target}")
@@ -657,8 +666,38 @@ def codex_rules(rules: dict[str, bytes]) -> list[str]:
     return parts
 
 
+def antigravity_rules(rules: dict[str, bytes]) -> dict[str, bytes]:
+    """Convert repository and source rules/ into plugin rules/<rel> files without Claude-only frontmatter."""
+    out: dict[str, bytes] = {}
+    for rel, data in sorted(rules.items()):
+        if rel == "AGENTS.md":
+            raise RuntimeError("rules/AGENTS.md conflicts with Antigravity plugin instructions")
+        if not rel.endswith(".md"):
+            out[f"rules/{rel}"] = data
+            continue
+        front, body = split_frontmatter(data.decode("utf-8"))
+        parts = ["---\ntrigger: always_on\n---"]
+        if front:
+            parts.append(f"_From rules/{rel}, scoped by its frontmatter:_\n\n```yaml\n{front}\n```")
+        if body.strip():
+            parts.append(body.strip())
+        out[f"rules/{rel}"] = ("\n\n".join(parts) + "\n").encode("utf-8")
+    return out
+
+
 def choices(entries: list[str]) -> str:
     return ", ".join(f"`{m}` at `{e}`" for m, _, e in (c.partition("@") for c in entries))
+
+
+def cross_review_text(other: str, review: dict) -> str:
+    review_choices = (f"{choices([review['default']])}, also allowed "
+                      f"{choices(review['allowed']) or 'nothing else'}")
+    if other == "codex":
+        return ("A `--reviewer codex` round runs `codex exec -m <model> -c model_reasoning_effort=<effort>` with "
+                f"a choice from Codex's review row: {review_choices}. A model of `default` means leaving `-m` off, "
+                "so Codex uses its own configured model.")
+    return ("A `--reviewer claude` round runs `claude -p --model <model> --effort <effort>` with a choice from "
+            f"Claude's review row: {review_choices}.")
 
 
 def render_models(target: str, policy: dict) -> str:
@@ -666,16 +705,6 @@ def render_models(target: str, policy: dict) -> str:
     cross-model review."""
     other = "codex" if target == "claude" else "claude"
     own = policy[target]
-    review = policy[other]["tasks"]["review"]
-    review_choices = (f"{choices([review['default']])}, also allowed "
-                      f"{choices(review['allowed']) or 'nothing else'}")
-    if other == "codex":
-        cross = ("A `--reviewer codex` round runs `codex exec -m <model> -c model_reasoning_effort=<effort>` with "
-                 f"a choice from Codex's review row: {review_choices}. A model of `default` means leaving `-m` off, "
-                 "so Codex uses its own configured model.")
-    else:
-        cross = ("A `--reviewer claude` round runs `claude -p --model <model> --effort <effort>` with a choice from "
-                 f"Claude's review row: {review_choices}.")
     fills = {
         "spawn": ("pass its `model` and `effort` on the `Agent` call" if target == "claude"
                   else "give it that model and reasoning effort when you start it"),
@@ -688,7 +717,7 @@ def render_models(target: str, policy: dict) -> str:
                          "configured model; set only its reasoning effort."),
         "rows": "\n".join(f"| {kind} | {choices([t['default']])} | {choices(t['allowed']) or '—'} |"
                           for kind, t in own["tasks"].items()),
-        "cross": cross,
+        "cross": cross_review_text(other, policy[other]["tasks"]["review"]),
     }
     text = (REPO / "instructions" / "models.md").read_text(encoding="utf-8").strip()
     text = re.sub(r"\{\{(\w+)\}\}", lambda m: fills[m.group(1)], text)
@@ -712,7 +741,12 @@ def render_instructions(target: str, rules: dict[str, bytes] | None = None) -> b
     if reviewer:
         parts.append(f"## This machine\n\nDefault reviewer for `issue-to-pr` and `review-loop`: `{reviewer}`. "
                      "A `--reviewer` argument overrides it.")
-    parts.append(render_models(target, config["models"]))
+    if target == "antigravity":
+        parts.append("## Cross-model review\n\n" + "\n\n".join(
+            cross_review_text(other, config["models"][other]["tasks"]["review"])
+            for other in ("claude", "codex")))
+    else:
+        parts.append(render_models(target, config["models"]))
     if target == "codex" and rules:
         parts += codex_rules(rules)
     return ("\n\n".join(parts) + "\n").encode()
@@ -751,11 +785,50 @@ def fill_skill_models(text: str, tasks: dict) -> str:
     return SKILL_MODEL.sub(fill, text)
 
 
+ANTIGRAVITY_DROP_FRONTMATTER = ("disable-model-invocation", "argument-hint", "model", "effort")
+
+
+def antigravity_skill_markdown(text: str) -> str:
+    """Drop Claude-only SKILL.md frontmatter fields and preserve argument-hint in the body."""
+    front, body = split_frontmatter(text)
+    if not front:
+        return text
+    kept: list[str] = []
+    hint = ""
+    skip_indented = False
+    for line in front.splitlines():
+        if line[:1].isspace():
+            if not skip_indented:
+                kept.append(line)
+            continue
+        key, sep, val = line.partition(":")
+        if sep and key.strip() in ANTIGRAVITY_DROP_FRONTMATTER:
+            skip_indented = True
+            if key.strip() == "argument-hint":
+                raw = val.strip()
+                if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
+                    raw = raw[1:-1]
+                hint = raw.replace('\\"', '"')
+        else:
+            skip_indented = False
+            kept.append(line)
+    if hint and not re.search(r"^(?:##\s+)?Arguments(?::|$)", body, re.MULTILINE):
+        stripped = body.lstrip("\r\n")
+        first, _, rest = stripped.partition("\n")
+        if first.startswith("# "):
+            rest_text = rest.lstrip("\r\n")
+            body = f"{first}\n\nArguments: {hint}\n\n{rest_text}"
+        else:
+            body = f"Arguments: {hint}\n\n{stripped}"
+    kept_text = "\n".join(kept)
+    return f"---\n{kept_text}\n---\n{body}"
+
+
 def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dict[str, bytes]:
     """This repo's skills with their compat patches and the policy filled in, then each source's picks as
     they are."""
     out = {}
-    tasks = machine_config()["models"][target]["tasks"]
+    tasks = machine_config()["models"].get(target, {}).get("tasks")
     with tempfile.TemporaryDirectory() as tmp:
         for source in skill_dirs():
             stage = Path(tmp) / source.name
@@ -765,7 +838,12 @@ def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dic
                 if f.is_file():
                     data = f.read_bytes()
                     if f.name == "SKILL.md":
-                        data = fill_skill_models(data.decode("utf-8"), tasks).encode("utf-8")
+                        text = data.decode("utf-8")
+                        if tasks is not None:
+                            text = fill_skill_models(text, tasks)
+                        if target == "antigravity":
+                            text = antigravity_skill_markdown(text)
+                        data = text.encode("utf-8")
                     out[f"{source.name}/{f.relative_to(stage).as_posix()}"] = data
     origin = {name: "this repo" for name in {rel.split("/")[0] for rel in out}}
     for source, dest in checkouts:
@@ -780,6 +858,27 @@ def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dic
     return out
 
 
+def render_antigravity_plugin() -> bytes:
+    return (json.dumps({
+        "name": "claude-config",
+        "displayName": "claude-config",
+        "version": "1.0.0",
+        "description": "Shared instructions, skills, and rules managed by claude-config.",
+    }, indent=2) + "\n").encode("utf-8")
+
+
+def render_antigravity_hooks(plugin_root: Path) -> bytes:
+    installed = read_json(plugin_root / "hooks.json")
+    installed["claude-config-drift-check"] = {
+        "SessionStart": [{
+            "type": "command",
+            "command": hook_command("antigravity"),
+            "timeout": 120,
+        }],
+    }
+    return (json.dumps(installed, indent=2) + "\n").encode("utf-8")
+
+
 def planned_files(cfg: Path, target: str = "claude",
                   checkouts: list[tuple[dict, Path]] | None = None) -> dict[str, dict[str, bytes]]:
     if checkouts is None:
@@ -792,6 +891,14 @@ def planned_files(cfg: Path, target: str = "claude",
             "config.toml": render_codex_settings(cfg),
             "hooks.json": render_codex_hooks(cfg),
         }}
+    if target == "antigravity":
+        plugin_root = install_roots(target)["plugin"]
+        out = {f"skills/{rel}": data for rel, data in skills.items()}
+        out.update(antigravity_rules(rules))
+        out["rules/AGENTS.md"] = render_instructions(target)
+        out["plugin.json"] = render_antigravity_plugin()
+        out["hooks.json"] = render_antigravity_hooks(plugin_root)
+        return {"plugin": out}
     out = {f"skills/{rel}": data for rel, data in skills.items()}
     out.update({f"rules/{rel}": data for rel, data in rules.items()})
     out["CLAUDE.md"] = render_instructions(target)
@@ -969,7 +1076,7 @@ def read_json(path: Path) -> dict:
 
 def in_sync(rel: str, target: Path, data: bytes) -> bool:
     """Settings formatting is local; compare their parsed values."""
-    if rel in ("settings.json", "hooks.json"):
+    if rel in ("settings.json", "hooks.json", "plugin.json"):
         installed = read_json(target)
         return bool(installed) and installed == json.loads(data)
     if rel == "config.toml":
@@ -993,7 +1100,7 @@ def install_target(target: str, planned: dict[str, dict[str, bytes]]) -> None:
     for label, files in planned.items():
         root = roots[label]
         root.mkdir(parents=True, exist_ok=True)
-        manifest_name = MANIFEST_NAME if target == "claude" else ".codex-config-manifest.json"
+        manifest_name = MANIFESTS[target]
         manifest_path = root / manifest_name
         manifest = read_json(manifest_path)
         previous = set(manifest.get("paths", []))
@@ -1024,7 +1131,7 @@ def install_target(target: str, planned: dict[str, dict[str, bytes]]) -> None:
 
 
 def targets(args) -> tuple[str, ...]:
-    return ("claude", "codex") if args.target == "all" else (args.target,)
+    return TARGETS if args.target == "all" else (args.target,)
 
 
 def cmd_install(args) -> int:
@@ -1049,11 +1156,13 @@ def cmd_check(args) -> int:
 
 def check_target(args, target: str) -> int:
     cfg = config_dir(target)
-    stamp = cfg / (STAMP_NAME if target == "claude" else ".codex-config-stamp")
+    stamp = cfg / STAMPS[target]
     # Once per calendar day, not per rolling 24h. A rolling window starts at
     # whatever hour it last ran, so it drifts later each day and skips the
     # next morning entirely.
     if args.daily and stamp.exists() and stamp.read_text(encoding="utf-8").strip() == today():
+        if args.hook and target == "antigravity":
+            print("{}")
         return 0
 
     repo = check_repo(args.local_only)
@@ -1078,25 +1187,38 @@ def check_target(args, target: str) -> int:
         report = "\n".join(lines)
 
     if not report:
+        if args.hook and target == "antigravity":
+            print("{}")
         return 0
     if args.hook:
-        # Plain SessionStart stdout is documented to become model context but
-        # was observed dropped (2026-09-02), and it never shows in the
-        # fullscreen TUI. JSON is explicit on both channels: systemMessage for
-        # the user, additionalContext for the model. The VS Code extension
-        # ignores systemMessage (anthropics/claude-code#15344, closed "not
-        # planned"), so the context also asks Claude to relay the report.
-        print(json.dumps({
-            "hookSpecificOutput": {
-                "hookEventName": "SessionStart",
-                "additionalContext": report + (
-                    "\n\nRepeat this drift report verbatim to the user in "
-                    "your first reply. Some GUIs render no systemMessage, so "
-                    "this may be the only way the user sees it."
-                ),
-            },
-            "systemMessage": report,
-        }))
+        if target == "antigravity":
+            print(json.dumps({
+                "injectSteps": [{
+                    "systemMessage": {
+                        "systemMessage": report + (
+                            "\n\nRepeat this drift report verbatim to the user in your first reply."
+                        ),
+                    },
+                }],
+            }))
+        else:
+            # Plain SessionStart stdout is documented to become model context but
+            # was observed dropped (2026-09-02), and it never shows in the
+            # fullscreen TUI. JSON is explicit on both channels: systemMessage for
+            # the user, additionalContext for the model. The VS Code extension
+            # ignores systemMessage (anthropics/claude-code#15344, closed "not
+            # planned"), so the context also asks Claude to relay the report.
+            print(json.dumps({
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": report + (
+                        "\n\nRepeat this drift report verbatim to the user in "
+                        "your first reply. Some GUIs render no systemMessage, so "
+                        "this may be the only way the user sees it."
+                    ),
+                },
+                "systemMessage": report,
+            }))
     else:
         print(report)
     return 0
@@ -1209,7 +1331,7 @@ def check_local(cfg: Path, target: str = "claude") -> list[str]:
                 out.append(f"{label}/{rel} missing, run install --target {target}")
             elif not in_sync(rel, path, data):
                 out.append(f"{label}/{rel} differs from repo")
-        manifest_name = MANIFEST_NAME if target == "claude" else ".codex-config-manifest.json"
+        manifest_name = MANIFESTS[target]
         for rel in set(read_json(root / manifest_name).get("paths", [])) - set(files):
             if safe_path(root, rel).exists():
                 out.append(f"{label}/{rel} stale, run install --target {target}")
@@ -1271,7 +1393,7 @@ def main() -> int:
     v.set_defaults(func=cmd_vendor)
 
     i = sub.add_parser("install", help="copy instructions, skills and settings to selected runtimes")
-    i.add_argument("--target", choices=("claude", "codex", "all"), default="claude")
+    i.add_argument("--target", choices=(*TARGETS, "all"), default="claude")
     i.set_defaults(func=cmd_install)
 
     c = sub.add_parser("check", help="report drift, change nothing")
@@ -1280,7 +1402,7 @@ def main() -> int:
     c.add_argument("--local-only", action="store_true", help="skip the network")
     c.add_argument("--hook", action="store_true",
                    help="emit SessionStart hook JSON instead of plain text")
-    c.add_argument("--target", choices=("claude", "codex", "all"), default="claude")
+    c.add_argument("--target", choices=(*TARGETS, "all"), default="claude")
     c.set_defaults(func=cmd_check)
 
     args = p.parse_args()

@@ -1,6 +1,6 @@
 # claude-config
 
-Shared instructions and curated skills for Claude Code and Codex. Most skills
+Shared instructions and curated skills for Claude Code, Codex, and Antigravity. Most skills
 are vendored under stable local names; a few are written here. Installations
 copy files, with no symlinks or automatic updates.
 
@@ -15,19 +15,19 @@ uv run --script cc.py check --target all --local-only
 uv run --script cc.py vendor [name ...]
 ```
 
-`--target` accepts `claude`, `codex`, or `all`; it defaults to `claude` for
-existing commands and hooks. `vendor` updates the shared sources for both.
+`--target` accepts `claude`, `codex`, `antigravity`, or `all`; it defaults to `claude` for
+existing commands and hooks. `vendor` updates the shared sources for all targets.
 
-| Content | Claude Code | Codex |
-| --- | --- | --- |
-| Global instructions | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` |
-| Skills | `~/.claude/skills/` | `~/.agents/skills/` |
-| Rules (`rules/` and sources) | `~/.claude/rules/` | appended to `~/.codex/AGENTS.md` |
-| Settings | `~/.claude/settings.json` | `~/.codex/config.toml` |
-| Startup drift check | inside settings | `~/.codex/hooks.json` |
-| Bash guard (`hooks/heredoc_guard.py`) | inside settings | — |
-| Model guard (`hooks/model_guard.py`) | inside settings | — |
-| Usage-limit continue (`hooks/usage_limit_continue.py`) | inside settings, opt-in | — |
+| Content | Claude Code | Codex | Antigravity |
+| --- | --- | --- | --- |
+| Global instructions | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/config/plugins/claude-config/rules/AGENTS.md` |
+| Skills | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/plugins/claude-config/skills/` |
+| Rules (`rules/` and sources) | `~/.claude/rules/` | appended to `~/.codex/AGENTS.md` | `~/.gemini/config/plugins/claude-config/rules/` |
+| Settings / manifest | `~/.claude/settings.json` | `~/.codex/config.toml` | `~/.gemini/config/plugins/claude-config/plugin.json` |
+| Startup drift check | inside settings | `~/.codex/hooks.json` | `~/.gemini/config/plugins/claude-config/hooks.json` |
+| Bash guard (`hooks/heredoc_guard.py`) | inside settings | — | — |
+| Model guard (`hooks/model_guard.py`) | inside settings | — | — |
+| Usage-limit continue (`hooks/usage_limit_continue.py`) | inside settings, opt-in | — | — |
 
 The guard refuses two kinds of Bash command:
 
@@ -51,7 +51,7 @@ wakes. So a terminal session that you stopped with Esc during Claude Code's own
 wait still continues 2 minutes after the reset.
 [Wait for a usage limit to reset](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset)
 
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` override the respective configuration roots.
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `ANTIGRAVITY_CONFIG_DIR` override the respective configuration roots.
 `CODEX_SKILLS_DIR` overrides this installer's Codex skill destination for testing
 or a custom layout; it does **not** configure Codex discovery. Use a directory
 Codex already scans. Changing `CODEX_HOME` does not move `~/.agents/skills/`.
@@ -193,8 +193,8 @@ vault when the template changes.
 
 ## Instructions and settings
 
-Edit `instructions/shared.md` for common policy and `instructions/claude.md`
-or `instructions/codex.md` for runtime-specific guidance. Installation combines
+Edit `instructions/shared.md` for common policy and `instructions/claude.md`,
+`instructions/codex.md`, or `instructions/antigravity.md` for runtime-specific guidance. Installation combines
 them into the appropriate global instruction file. The root `AGENTS.md` governs
 this repository; root `CLAUDE.md` points to it.
 
@@ -221,8 +221,8 @@ as explicit conditions there; Claude `paths:` rules are not converted.
 Outside the vault, every push and every write on a remote needs your approval in the
 turn it happens. To let agents push feature branches and open, update, and
 answer issues and PRs on your own repos without that, list those repos in
-`~/.claude/rules/owned-remotes.md` for Claude and `~/.codex/owned-remotes.md`
-for Codex. No other file counts, so a list an agent happens to read elsewhere
+`~/.claude/rules/owned-remotes.md` for Claude, `~/.codex/owned-remotes.md`
+for Codex, and `~/.gemini/config/plugins/claude-config/owned-remotes.md` for Antigravity. No other file counts, so a list an agent happens to read elsewhere
 grants nothing. You edit these files by hand: agents are told never to touch
 them, and Claude's settings deny `Edit` on `rules/owned-remotes.md`. The
 installer does not manage either file. Merging and pushing
@@ -269,7 +269,7 @@ preserves it. Patches use paths relative to the skill directory:
    the pstack Codex mapping. The first column is the destination under `skills/`.
 3. `patches/content/<name>.patch`: workflow and editorial customizations.
 4. `patches/compat/shared/<name>.patch`: portability changes used by both agents.
-5. `patches/compat/{claude,codex}/<name>.patch`: runtime-specific additions or edits.
+5. `patches/compat/{claude,codex,antigravity}/<name>.patch`: runtime-specific additions or edits.
 
 `vendor` applies steps 1–4 into the checked-in shared skill tree and verifies
 both target patch sets before publishing the batch. `install` and `check`
