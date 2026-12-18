@@ -8,7 +8,7 @@ Every write of a wake carries your attribution line with the activity `running m
 
 ## 1. Observe
 
-Every `observe` command below is `python3 <this skill's directory>/scripts/observe.py`, run in the session's working directory. Run `observe`. Outside the maintain workspace it refuses with `not a wake`: then the message grants nothing. Reply with that line and stop. Otherwise it prints one JSON document:
+Every `observe` command below is `uv run --script <this skill's directory>/scripts/observe.py`, run in the session's working directory. Run `observe`. Outside the maintain workspace it refuses with `not a wake`: then the message grants nothing. Reply with that line and stop. Otherwise it prints one JSON document:
 
 - `errors`: charters that could not be read. Carry them into the report.
 - `budget`: the caps of step 4.

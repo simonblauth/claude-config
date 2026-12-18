@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.11"
+# ///
 """Collect what a maintainer agent's wake has to decide on, as one JSON document.
 
     observe.py [observe] [--look]             the state of every repo the charters cover
