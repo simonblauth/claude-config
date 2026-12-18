@@ -256,7 +256,7 @@ def export_maintainer(vault, path):
         entry = LOG.match(line)
         kind, _, rest = entry.group(2).partition(" ") if entry else ("", "", "")
         m = REF.match(rest) if kind in MAINTAINER_KINDS else None
-        if m:
+        if entry and m:
             add("log", date=entry.group(1), kind=kind, ref=m.group(1) or m.group(3), url=m.group(2) or "", text=m.group(4))
     return rows
 

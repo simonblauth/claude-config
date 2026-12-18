@@ -1,0 +1,13 @@
+# Tooling configuration only (no [project] table): scripts run via `uv run --script`
+# and tests run via `uv run --no-project --python '>=3.11'`.
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E702", "E741"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.analysis]
+# PEP 723 scripts (`export.py`, `check.py`) declare `pyyaml` inline for `uv run --script`.
+allowed-unresolved-imports = ["yaml"]
