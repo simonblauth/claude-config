@@ -785,11 +785,12 @@ def fill_skill_models(text: str, tasks: dict) -> str:
     return SKILL_MODEL.sub(fill, text)
 
 
-ANTIGRAVITY_DROP_FRONTMATTER = ("disable-model-invocation", "argument-hint", "model", "effort")
+ANTIGRAVITY_DROP_FRONTMATTER = ("argument-hint", "model", "effort")
 
 
 def antigravity_skill_markdown(text: str) -> str:
-    """Drop Claude-only SKILL.md frontmatter fields and preserve argument-hint in the body."""
+    """Drop SKILL.md frontmatter fields Antigravity does not support and preserve argument-hint in the body.
+    disable-model-invocation stays: Antigravity plugin skills honour it."""
     front, body = split_frontmatter(text)
     if not front:
         return text

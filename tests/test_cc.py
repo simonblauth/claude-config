@@ -64,7 +64,7 @@ class InstallTests(InstallBase):
         self.assertEqual((ag / 'owned-remotes.md').read_text(), '- github.com/org/*\n')
         self.assertIn('Antigravity reflection', (ag / 'skills/reflect/references/runtime.md').read_text())
         self.assertIn('Antigravity review dispatch', (ag / 'skills/review-loop/references/runtime.md').read_text())
-        self.assertNotIn('disable-model-invocation', (ag / 'skills/review-loop/SKILL.md').read_text())
+        self.assertIn('disable-model-invocation: true', (ag / 'skills/review-loop/SKILL.md').read_text().split('---')[1])
         self.assertIn('Arguments:', (ag / 'skills/review-loop/SKILL.md').read_text())
 
     def test_codex_preserves_settings_comments_and_other_hooks(self):
