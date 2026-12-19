@@ -289,6 +289,19 @@ class MachineConfigTests(InstallBase):
         with self.assertRaisesRegex(RuntimeError, 'rules/AGENTS.md'):
             self.install('antigravity')
 
+    def test_antigravity_rules_land_one_level_deep(self):
+        # Antigravity scans rules/ one level deep, so a nested rule must be lifted to the top.
+        out = cc.antigravity_rules({'security/api-keys.md': b'Keep keys out.\n'})
+        self.assertEqual(list(out), ['rules/security-api-keys.md'])
+        self.assertIn('rules/security/api-keys.md', out['rules/security-api-keys.md'].decode())
+
+    def test_antigravity_rules_reject_colliding_names(self):
+        # Case-insensitive filesystems fold these onto the generated AGENTS.md or onto each other.
+        for rules in ({'agents.md': b'x\n'},
+                      {'a/b.md': b'x\n', 'a-b.md': b'y\n'}, {'Julia.md': b'x\n', 'julia.md': b'y\n'}):
+            with self.subTest(rules=list(rules)), self.assertRaises(RuntimeError):
+                cc.antigravity_rules(rules)
+
     def test_skills_reach_both_targets(self):
         self.with_source()
         self.install()

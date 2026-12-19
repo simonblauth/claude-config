@@ -667,21 +667,28 @@ def codex_rules(rules: dict[str, bytes]) -> list[str]:
 
 
 def antigravity_rules(rules: dict[str, bytes]) -> dict[str, bytes]:
-    """Convert repository and source rules/ into plugin rules/<rel> files without Claude-only frontmatter."""
+    """Convert repository and source rules/ into plugin rules/ files without Claude-only frontmatter.
+    Antigravity reads rules/ one level deep, so rules/a/b.md lands at rules/a-b.md. Names are compared
+    case-insensitively, as a Windows or macOS filesystem would store them."""
     out: dict[str, bytes] = {}
+    taken = {"agents.md": "the generated AGENTS.md"}
     for rel, data in sorted(rules.items()):
-        if rel == "AGENTS.md":
-            raise RuntimeError("rules/AGENTS.md conflicts with Antigravity plugin instructions")
+        flat = rel.replace("/", "-")
+        if flat.casefold() in taken:
+            raise RuntimeError(f"rules/{rel} conflicts with {taken[flat.casefold()]} in the Antigravity plugin")
+        taken[flat.casefold()] = f"rules/{rel}"
         if not rel.endswith(".md"):
-            out[f"rules/{rel}"] = data
+            out[f"rules/{flat}"] = data
             continue
         front, body = split_frontmatter(data.decode("utf-8"))
         parts = ["---\ntrigger: always_on\n---"]
         if front:
             parts.append(f"_From rules/{rel}, scoped by its frontmatter:_\n\n```yaml\n{front}\n```")
+        elif flat != rel:
+            parts.append(f"_From rules/{rel}._")
         if body.strip():
             parts.append(body.strip())
-        out[f"rules/{rel}"] = ("\n\n".join(parts) + "\n").encode("utf-8")
+        out[f"rules/{flat}"] = ("\n\n".join(parts) + "\n").encode("utf-8")
     return out
 
 
