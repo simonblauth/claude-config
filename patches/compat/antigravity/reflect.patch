@@ -1,0 +1,11 @@
+--- /dev/null
++++ b/references/runtime.md
+@@ -0,0 +1,8 @@
++# Antigravity reflection
++
++Use the current session transcript at
++`<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
++(reading `transcript_full.jsonl` only for specific lines with `truncated_fields`).
++Do not run `claude-project-dir.mjs` or `find-transcript.mjs` on Claude Code logs.
++If the transcript path is unavailable in context, work from the conversation in your
++context and say that the transcript was not found.

@@ -5,7 +5,7 @@ instructions installed on every machine. This file governs this repository only.
 
 Vendored skills are reconstructed from `sources.tsv`, then `patches/content/`,
 then `patches/compat/shared/`. Keep changes to those skills in the corresponding
-patch as well. Target patches under `patches/compat/{claude,codex}/` apply only
+patch as well. Target patches under `patches/compat/{claude,codex,antigravity}/` apply only
 when rendering an installation; do not apply them to the shared `skills/` tree.
 
 Verify changes with temporary install roots and

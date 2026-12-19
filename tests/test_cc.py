@@ -25,8 +25,9 @@ class InstallBase(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.roots = {t: {'config': self.base / t} for t in ('claude', 'codex')}
         self.roots['codex']['skills'] = self.base / 'agents' / 'skills'
+        self.roots['antigravity'] = {'plugin': self.base / 'antigravity' / 'plugins' / 'claude-config'}
         for name, value in (
-            ('config_dir', lambda target='claude': self.roots[target]['config']),
+            ('config_dir', lambda target='claude': self.base / target),
             ('install_roots', lambda target: self.roots[target]),
         ):
             p = patch.object(cc, name, value)
@@ -49,11 +50,22 @@ class InstallTests(InstallBase):
         self.assertFalse((codex / 'skills').exists())
         self.assertIn('project_doc_fallback_filenames', tomllib.loads((codex / 'config.toml').read_text()))
         again = self.install()
-        self.assertEqual(again.count('0 file(s) written'), 3)
+        self.assertEqual(again.count('0 file(s) written'), 4)
         skill_root = self.roots['codex']['skills']
         self.assertIn('allow_implicit_invocation: false', (skill_root / 'review-loop/agents/openai.yaml').read_text())
         self.assertNotIn('Claude Code reflection', (skill_root / 'reflect/references/runtime.md').read_text())
         self.assertIn('Claude Code reflection', (cc.config_dir() / 'skills/reflect/references/runtime.md').read_text())
+        ag = self.roots['antigravity']['plugin']
+        self.assertEqual(json.loads((ag / 'plugin.json').read_text())['name'], 'claude-config')
+        self.assertIn('Working agreements', (ag / 'rules/AGENTS.md').read_text())
+        self.assertIn('plugins/claude-config/owned-remotes.md', (ag / 'rules/AGENTS.md').read_text())
+        (ag / 'owned-remotes.md').write_text('- github.com/org/*\n')
+        self.install('antigravity')
+        self.assertEqual((ag / 'owned-remotes.md').read_text(), '- github.com/org/*\n')
+        self.assertIn('Antigravity reflection', (ag / 'skills/reflect/references/runtime.md').read_text())
+        self.assertIn('Antigravity review dispatch', (ag / 'skills/review-loop/references/runtime.md').read_text())
+        self.assertIn('disable-model-invocation: true', (ag / 'skills/review-loop/SKILL.md').read_text().split('---')[1])
+        self.assertIn('Arguments:', (ag / 'skills/review-loop/SKILL.md').read_text())
 
     def test_codex_preserves_settings_comments_and_other_hooks(self):
         cfg = cc.config_dir('codex'); cfg.mkdir()
@@ -105,8 +117,10 @@ multi_agent = false
             self.install()
         claude = json.loads((cc.config_dir() / 'settings.json').read_text())
         codex = json.loads((cc.config_dir('codex') / 'hooks.json').read_text())
+        ag = json.loads((self.roots['antigravity']['plugin'] / 'hooks.json').read_text())
         for command in (claude['hooks']['SessionStart'][0]['hooks'][0]['command'],
-                        codex['hooks']['SessionStart'][-1]['hooks'][0]['command']):
+                        codex['hooks']['SessionStart'][-1]['hooks'][0]['command'],
+                        ag['claude-config-drift-check']['SessionStart'][0]['command']):
             self.assertTrue(command.startswith(f'"{uv}" run --script ') or
                             command.startswith(f'{uv} run --script '), command)
             self.assertNotIn(cc.sys.executable, command)
@@ -193,6 +207,14 @@ multi_agent = false
         with contextlib.redirect_stdout(io.StringIO()) as output:
             cc.check_target(args, 'codex')
         self.assertEqual(output.getvalue(), '')
+        self.assertFalse((cc.config_dir('antigravity') / '.antigravity-config-stamp').exists())
+        with patch.object(cc, 'check_repo', return_value=[]), contextlib.redirect_stdout(io.StringIO()) as output:
+            cc.check_target(args, 'antigravity')
+        ag_report = json.loads(output.getvalue())
+        self.assertIn('(antigravity)', ag_report['injectSteps'][0]['systemMessage']['systemMessage'])
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            cc.check_target(args, 'antigravity')
+        self.assertEqual(json.loads(output.getvalue()), {})
 
     def test_patch_failure_prevents_installation(self):
         patches = self.base / 'patches'
@@ -253,14 +275,62 @@ class MachineConfigTests(InstallBase):
         self.assertIn('_From rules/julia.md, scoped by its frontmatter:_\n\n```yaml\npaths:\n  - "**/*.jl"', agents)
         self.assertIn('- Use the project env.', agents)
         self.assertEqual(agents.count('---\npaths:'), 0)
+        ag_julia = (self.roots['antigravity']['plugin'] / 'rules/julia.md').read_text()
+        self.assertTrue(ag_julia.startswith('---\ntrigger: always_on\n---'))
+        self.assertIn('_From rules/julia.md, scoped by its frontmatter:_', ag_julia)
+        self.assertIn('- Use the project env.', ag_julia)
         for target in self.roots:
             self.assertEqual(cc.check_local(cc.config_dir(target), target), [])
+
+    def test_antigravity_rejects_rules_agents_md_collision(self):
+        self.write('rules/AGENTS.md', '# Conflict\n')
+        self.commit()
+        self.with_source()
+        with self.assertRaisesRegex(RuntimeError, 'rules/AGENTS.md'):
+            self.install('antigravity')
+
+    def test_antigravity_rules_land_one_level_deep(self):
+        # Antigravity scans rules/ one level deep, so a nested rule must be lifted to the top.
+        out = cc.antigravity_rules({'security/api-keys.md': b'Keep keys out.\n'})
+        self.assertEqual(list(out), ['rules/security-api-keys.md'])
+        self.assertIn('rules/security/api-keys.md', out['rules/security-api-keys.md'].decode())
+
+    def test_antigravity_converts_source_skills(self):
+        self.write('skills/mine/SKILL.md', '---\nname: mine\ndescription: d\nargument-hint: "[--dry-run]"\n---\n\nMine.\n')
+        self.commit()
+        self.with_source()
+        self.install('antigravity')
+        text = (self.roots['antigravity']['plugin'] / 'skills/mine/SKILL.md').read_text()
+        self.assertNotIn('argument-hint', text)
+        self.assertIn('Arguments: [--dry-run]', text)
+        self.assertEqual(cc.check_local(cc.config_dir('antigravity'), 'antigravity'), [])
+
+    def test_antigravity_keeps_block_scalar_argument_hint(self):
+        for marker in ('>-', '>', '|'):
+            with self.subTest(marker=marker):
+                text = cc.antigravity_skill_markdown(
+                    f'---\nname: x\nargument-hint: {marker}\n  <path>\n  [--dry-run]\n---\n# X\n\nBody\n')
+                self.assertIn('Arguments: <path> [--dry-run]\n', text)
+                self.assertNotIn('argument-hint', text)
+        # A blank line inside the block continues it rather than ending the field.
+        text = cc.antigravity_skill_markdown(
+            '---\nname: x\ndescription: d\nargument-hint: >-\n  <path>\n\n  [--dry-run]\n---\n# X\n\nBody\n')
+        self.assertIn('Arguments: <path> [--dry-run]\n', text)
+        self.assertEqual(text.split('---')[1], '\nname: x\ndescription: d\n')
+
+    def test_antigravity_rules_reject_colliding_names(self):
+        # Case-insensitive filesystems fold these onto the generated AGENTS.md or onto each other.
+        for rules in ({'agents.md': b'x\n'},
+                      {'a/b.md': b'x\n', 'a-b.md': b'y\n'}, {'Julia.md': b'x\n', 'julia.md': b'y\n'}):
+            with self.subTest(rules=list(rules)), self.assertRaises(RuntimeError):
+                cc.antigravity_rules(rules)
 
     def test_skills_reach_both_targets(self):
         self.with_source()
         self.install()
         self.assertIn('Mine.', (cc.config_dir() / 'skills/mine/SKILL.md').read_text())
         self.assertEqual((self.roots['codex']['skills'] / 'mine/references/r.md').read_text(), 'ref\n')
+        self.assertEqual((self.roots['antigravity']['plugin'] / 'skills/mine/references/r.md').read_text(), 'ref\n')
 
     def test_only_the_named_skills_and_rules_install(self):
         self.with_source('skills = ["theirs"]\nrules = ["julia"]\n')
@@ -294,6 +364,7 @@ class MachineConfigTests(InstallBase):
         self.install()
         self.assertIn('Stage data in /data/claude.', (cc.config_dir() / 'rules/compute.md').read_text())
         self.assertIn('Stage data in /data/claude.', (cc.config_dir('codex') / 'AGENTS.md').read_text())
+        self.assertIn('Stage data in /data/claude.', (self.roots['antigravity']['plugin'] / 'rules/compute.md').read_text())
         self.with_source()
         self.install()
         self.assertIn('Stage data in none.', (cc.config_dir() / 'rules/compute.md').read_text())
@@ -484,6 +555,14 @@ class ModelPolicyTests(InstallBase):
         # Codex has no frontmatter model, so its dispatch must not claim the first turn runs on one.
         self.assertIn('first turn', (cc.config_dir() / 'skills/dispatch/SKILL.md').read_text())
         self.assertNotIn('first turn', codex)
+        ag_plugin = self.roots['antigravity']['plugin']
+        ag_dispatch = (ag_plugin / 'skills/dispatch/SKILL.md').read_text()
+        ag_maintain = (ag_plugin / 'skills/maintain/SKILL.md').read_text()
+        self.assertNotIn('{{', ag_dispatch)
+        self.assertNotIn('{{', ag_maintain)
+        self.assertNotIn('first turn', ag_dispatch)
+        self.assertNotIn('model:', ag_dispatch.split('---')[1])
+        self.assertNotIn('effort:', ag_maintain.split('---')[1])
 
     def test_install_writes_the_policy_the_guard_reads(self):
         self.install()
@@ -750,7 +829,7 @@ class VendorTests(unittest.TestCase):
             sources.write_text(cc.HEADER + '\ndemo\thttps://example.invalid/repo.git\tdemo\tmain\t-\t-\n', newline='\n')
             support = root / 'support.tsv'; support.write_text(cc.HEADER + '\n', newline='\n')
             patches = root / 'patches'
-            for layer, before, after in [('content', 'original', 'custom'), ('compat/shared', 'custom', 'portable'), ('compat/codex', 'portable', 'codex')]:
+            for layer, before, after in [('content', 'original', 'custom'), ('compat/shared', 'custom', 'portable'), ('compat/codex', 'portable', 'codex'), ('compat/antigravity', 'portable', 'antigravity')]:
                 path = patches / layer / 'demo.patch'; path.parent.mkdir(parents=True)
                 path.write_text(f'--- a/SKILL.md\n+++ b/SKILL.md\n@@ -1 +1 @@\n-{before}\n+{after}\n', newline='\n')
             original_reader, original_writer = cc.read_sources, cc.write_sources
@@ -763,6 +842,7 @@ class VendorTests(unittest.TestCase):
                 self.assertEqual((cc.SKILLS/'demo/SKILL.md').read_text(), 'portable\n')
                 # git apply honours core.autocrlf, so Windows checkouts get CRLF here
                 self.assertEqual(cc.skill_files('codex')['demo/SKILL.md'].replace(b'\r\n', b'\n'), b'codex\n')
+                self.assertEqual(cc.skill_files('antigravity')['demo/SKILL.md'].replace(b'\r\n', b'\n'), b'antigravity\n')
                 recorded = sources.read_bytes()
                 (upstream/'demo/SKILL.md').write_text('upstream changed\n', newline='\n')
                 with self.assertRaisesRegex(RuntimeError, 'PATCH FAILED'):
@@ -830,7 +910,7 @@ class SourceReproductionTests(unittest.TestCase):
                     cc.apply_patch(source.name, stage)
                     cc.apply_patch(source.name, stage, 'compat/shared')
                     self.assertEqual(cc.tree_hash(stage), cc.tree_hash(cc.SKILLS / source.name))
-                    for target in ('claude', 'codex'):
+                    for target in cc.TARGETS:
                         rendered = Path(tmp) / (source.name + '-' + target)
                         shutil.copytree(stage, rendered)
                         cc.apply_patch(source.name, rendered, 'compat/' + target)
