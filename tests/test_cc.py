@@ -295,6 +295,16 @@ class MachineConfigTests(InstallBase):
         self.assertEqual(list(out), ['rules/security-api-keys.md'])
         self.assertIn('rules/security/api-keys.md', out['rules/security-api-keys.md'].decode())
 
+    def test_antigravity_converts_source_skills(self):
+        self.write('skills/mine/SKILL.md', '---\nname: mine\ndescription: d\nargument-hint: "[--dry-run]"\n---\n\nMine.\n')
+        self.commit()
+        self.with_source()
+        self.install('antigravity')
+        text = (self.roots['antigravity']['plugin'] / 'skills/mine/SKILL.md').read_text()
+        self.assertNotIn('argument-hint', text)
+        self.assertIn('Arguments: [--dry-run]', text)
+        self.assertEqual(cc.check_local(cc.config_dir('antigravity'), 'antigravity'), [])
+
     def test_antigravity_keeps_block_scalar_argument_hint(self):
         for marker in ('>-', '>', '|'):
             with self.subTest(marker=marker):

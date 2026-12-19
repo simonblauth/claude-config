@@ -841,7 +841,7 @@ def antigravity_skill_markdown(text: str) -> str:
 
 def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dict[str, bytes]:
     """This repo's skills with their compat patches and the policy filled in, then each source's picks as
-    they are."""
+    they are, except that Antigravity's SKILL.md frontmatter conversion applies to both."""
     out = {}
     tasks = machine_config()["models"].get(target, {}).get("tasks")
     with tempfile.TemporaryDirectory() as tmp:
@@ -869,7 +869,10 @@ def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dic
             origin[name] = source["repo"]
             for f in sorted(skill.rglob("*")):
                 if f.is_file():
-                    out[f"{name}/{f.relative_to(skill).as_posix()}"] = f.read_bytes()
+                    data = f.read_bytes()
+                    if target == "antigravity" and f.name == "SKILL.md":
+                        data = antigravity_skill_markdown(data.decode("utf-8")).encode("utf-8")
+                    out[f"{name}/{f.relative_to(skill).as_posix()}"] = data
     return out
 
 
