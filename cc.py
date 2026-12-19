@@ -806,6 +806,8 @@ def antigravity_skill_markdown(text: str) -> str:
     skip_indented = False
     block_hint = False  # argument-hint written as a YAML block scalar (>, >-, |, ...): value is on indented lines
     for line in front.splitlines():
+        if not line.strip() and skip_indented:
+            continue  # a blank line inside a dropped field's block value does not end the field
         if line[:1].isspace():
             if block_hint and line.strip():
                 hint = f"{hint} {line.strip()}".strip()

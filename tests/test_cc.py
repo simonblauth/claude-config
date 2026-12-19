@@ -312,6 +312,11 @@ class MachineConfigTests(InstallBase):
                     f'---\nname: x\nargument-hint: {marker}\n  <path>\n  [--dry-run]\n---\n# X\n\nBody\n')
                 self.assertIn('Arguments: <path> [--dry-run]\n', text)
                 self.assertNotIn('argument-hint', text)
+        # A blank line inside the block continues it rather than ending the field.
+        text = cc.antigravity_skill_markdown(
+            '---\nname: x\ndescription: d\nargument-hint: >-\n  <path>\n\n  [--dry-run]\n---\n# X\n\nBody\n')
+        self.assertIn('Arguments: <path> [--dry-run]\n', text)
+        self.assertEqual(text.split('---')[1], '\nname: x\ndescription: d\n')
 
     def test_antigravity_rules_reject_colliding_names(self):
         # Case-insensitive filesystems fold these onto the generated AGENTS.md or onto each other.
