@@ -118,7 +118,8 @@
     ],
     "allow": [
       "$defaults",
-      "Vault sync: from any working directory, Claude may commit to the vault repo at ~/vault (or $VAULT_DIR), push it to its origin remote, and git rm its daily notes after the weekly journal is committed."
+      "Vault sync: from any working directory, Claude may commit to the vault repo at ~/vault (or $VAULT_DIR), push it to its origin remote, and git rm its daily notes after the weekly journal is committed.",
+      "Maintainer merges: a session in the maintain workspace that runs the maintain skill's wake may merge, with a plain `gh pr merge`, a pull request its gate decided to merge, in a repo on an owned remote whose charter sets Autonomy to merge. No human approval is needed for these; `--admin` and bypassing branch protection stay blocked."
     ],
     "soft_deny": [
       "$defaults",
