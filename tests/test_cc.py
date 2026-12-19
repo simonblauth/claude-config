@@ -295,6 +295,14 @@ class MachineConfigTests(InstallBase):
         self.assertEqual(list(out), ['rules/security-api-keys.md'])
         self.assertIn('rules/security/api-keys.md', out['rules/security-api-keys.md'].decode())
 
+    def test_antigravity_keeps_block_scalar_argument_hint(self):
+        for marker in ('>-', '>', '|'):
+            with self.subTest(marker=marker):
+                text = cc.antigravity_skill_markdown(
+                    f'---\nname: x\nargument-hint: {marker}\n  <path>\n  [--dry-run]\n---\n# X\n\nBody\n')
+                self.assertIn('Arguments: <path> [--dry-run]\n', text)
+                self.assertNotIn('argument-hint', text)
+
     def test_antigravity_rules_reject_colliding_names(self):
         # Case-insensitive filesystems fold these onto the generated AGENTS.md or onto each other.
         for rules in ({'agents.md': b'x\n'},

@@ -804,16 +804,23 @@ def antigravity_skill_markdown(text: str) -> str:
     kept: list[str] = []
     hint = ""
     skip_indented = False
+    block_hint = False  # argument-hint written as a YAML block scalar (>, >-, |, ...): value is on indented lines
     for line in front.splitlines():
         if line[:1].isspace():
-            if not skip_indented:
+            if block_hint and line.strip():
+                hint = f"{hint} {line.strip()}".strip()
+            elif not skip_indented:
                 kept.append(line)
             continue
         key, sep, val = line.partition(":")
+        block_hint = False
         if sep and key.strip() in ANTIGRAVITY_DROP_FRONTMATTER:
             skip_indented = True
             if key.strip() == "argument-hint":
                 raw = val.strip()
+                block_hint = raw[:1] in (">", "|")
+                if block_hint:
+                    raw = ""
                 if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
                     raw = raw[1:-1]
                 hint = raw.replace('\\"', '"')
