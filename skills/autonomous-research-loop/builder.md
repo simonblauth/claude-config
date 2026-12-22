@@ -64,8 +64,9 @@ When a bar is missed, the loop finds out why before it hands anything over.
    a tunable behind a knob, a defect as a tested fix without one.
 3. **Stop at the streak cap** of Explore and exploit. A cause not found by
    then is handed over as what is known.
-4. **File one issue per mechanism**, labelled as the builder's pipeline
-   labels new work (`needs-triage` for `maintain`). It holds:
+4. **File one issue per mechanism**, as new work for the builder's
+   pipeline: for `maintain` that is the label `needs-triage`. The user's
+   rules on labels decide where they say otherwise. It holds:
    - the registered clause that failed, with the numbers, the comparator and
      the commit
    - where the cause sits, and the evidence that puts it there
@@ -80,7 +81,7 @@ When a bar is missed, the loop finds out why before it hands anything over.
 ## When the target is not reached
 
 A kill criterion met, or a budget spent with the bar still missed, is the
-owner's decision and not the builder's. File one issue, labelled like a
+owner's decision and not the builder's. File one issue, filed like a
 finding, whose title and first line say it is a decision for the owner, so
 the builder's triage hands it on: the verdict, what bounded it, and the
 ways forward (another approach, a bar the evidence could support,
