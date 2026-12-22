@@ -42,8 +42,10 @@ names none.
 ## State
 
 Read a run's state only with the rules' state command. No answer from the
-runner is not a state: try again at the next check-in, and treat a second
-silence as a runner fault.
+runner is not a state, and says nothing about the run: it may still be
+executing and costing. While the runner is silent, submit and resubmit
+nothing, log the silence in STATE.md after the second check-in without an
+answer, and go on once the state command answers again.
 
 ## When a run has failed or is stuck
 
@@ -52,8 +54,9 @@ This replaces steps 1 and 2 of SKILL.md's crash handling; steps 3 to 5 hold.
 1. Classify from the runner's state and the run's own log:
    - **failed in the run:** a code error, out of memory, or one of the
      subject's crash signatures
-   - **runner fault:** a node lost, a preemption, a failed start, the code
-     or the data not reaching the node
+   - **runner fault:** the state command reports the run ended through a
+     lost node, a preemption, a failed start, or the code or the data not
+     reaching the node
    - **stopped at its limit:** the overrun stop of the rules ended it
    - **stuck:** queued or running for more than twice the reference's time,
      its log silent for more than three progress intervals
@@ -77,4 +80,5 @@ This replaces steps 1 and 2 of SKILL.md's crash handling; steps 3 to 5 hold.
 | A cancelled run left open in the ledger | Settle it with what it used |
 | Reusing a submission name | A new name each time |
 | Reading "no output yet" as still running | The state command decides |
+| Resubmitting while the runner does not answer | Silence is no state; the first run may still be live |
 | Filling an idle runner with variants | Nothing is launched to keep it busy |
