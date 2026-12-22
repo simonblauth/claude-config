@@ -70,6 +70,8 @@ def exact(value):
 def read(path):
     try:
         ledger = json.loads(path.read_text())
+        if not isinstance(ledger, dict) or not isinstance(ledger['entries'], list):
+            raise Unusable('a ledger is an object with a list of entries')
         for entry in ledger['entries']:
             if not isinstance(entry['id'], str) or not isinstance(entry['label'], str):
                 raise Unusable('an entry needs a text id and label')
@@ -79,7 +81,9 @@ def read(path):
         exact(ledger['limit'])
         if not isinstance(ledger['unit'], str):
             raise Unusable('the unit is text')
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except Unusable:
+        raise
+    except Exception as error:
         raise Unusable(f'{type(error).__name__}: {error}') from error
     return ledger
 
@@ -94,8 +98,9 @@ def totals(ledger):
 def main():
     try:
         return run()
-    except (Unusable, OSError) as error:
-        sys.stderr.write(f'the ledger cannot be used: {error}\n')
+    except Exception as error:
+        # Exit 1 means "does not fit" and nothing else: no failure of the script may leave with it.
+        sys.stderr.write(f'the ledger cannot be used: {type(error).__name__}: {error}\n')
         return 2
 
 

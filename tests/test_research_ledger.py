@@ -99,7 +99,10 @@ class LedgerTest(unittest.TestCase):
     def test_a_ledger_that_cannot_be_read_is_not_a_spent_budget(self):
         broken = ('{"limit": 100, "unit": "EUR", "entries": [],}', '{"limit": 100, "unit": "EUR"}',
                   '{"limit": "a lot", "unit": "EUR", "entries": []}', '[]',
-                  '{"limit": 100, "unit": "EUR", "entries": [{"id": "r1"}]}')
+                  '{"limit": 100, "unit": "EUR", "entries": [{"id": "r1"}]}',
+                  '{"limit": 100, "unit": "EUR", "entries": {}}', '{"limit": 100, "unit": "EUR", "entries": ""}',
+                  '{"limit": 1' + '0' * 400 + ', "unit": "EUR", "entries": []}',
+                  '{"limit": 100, "unit": "EUR", "entries": [3]}')
         for text in broken:
             self.path.write_text(text)
             for command in (('reserve', self.path, 5, '--label', 'x'), ('status', self.path),
