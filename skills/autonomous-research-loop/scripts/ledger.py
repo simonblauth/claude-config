@@ -61,7 +61,7 @@ class Unusable(Exception):
 
 
 def exact(value):
-    # Amounts are decimal money: a binary float sum of 9.9 and 0.1 misses 10 and refuses what fits.
+    # Amounts are decimal money: in binary floats 10 - 9.9 leaves less than 0.1, so an amount that fits is refused.
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise Unusable(f'not an amount: {value!r}')
     return decimal.Decimal(repr(value))
