@@ -67,7 +67,7 @@ This replaces steps 1 and 2 of SKILL.md's crash handling; steps 3 to 5 hold.
    step 4; one that was stuck while running is a hang of the run and is not
    resubmitted unchanged.
 3. Settle the ledger entry of every ended run with what it cost, crashed and
-   cancelled ones included.
+   cancelled ones included, each once (SKILL.md, Budgets).
 4. A runner fault is "killed from outside" in step 3 of SKILL.md: resubmit
    that run once, at once, under a new name and a new reservation, while
    the unit's other runs go on. When the reservation is refused, wait for

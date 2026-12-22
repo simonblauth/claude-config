@@ -158,7 +158,8 @@ STATE.md.
   2. Write the printed entry id into STATE.md beside the run, then launch.
   3. When the run has ended, however it ended, run `ledger settle <path>
      <id> <cost>` with its cost, read or computed as the rules say. A launch
-     that never started settles at 0.
+     that never started settles at 0. An entry settles once: settle a run
+     only while `ledger status` lists its entry as open.
 - **Exit 1 from `reserve` is the cost limit:** the run it refused is not
   launched.
 - **The ledger belongs to its owner.** The loop never creates one, edits
@@ -278,8 +279,8 @@ On a remote runner, remote-runs.md replaces steps 1 and 2.
    command of the environment rules.
 3. Crashed or hanging: When a run has crashed or hangs.
 4. A review in progress and not stale: wait for its report.
-5. A unit ended: settle every ended paid run (Budgets), then The loop, from
-   filing its numbers to the launch.
+5. A unit ended: settle every ended paid run whose entry is still open
+   (Budgets), then The loop, from filing its numbers to the launch.
 6. With a builder: builder.md's check-in.
 7. The next unit does not fit a budget: Budgets.
 8. Reply with two lines of status.
