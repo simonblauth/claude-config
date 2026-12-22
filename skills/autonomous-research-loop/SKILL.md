@@ -147,7 +147,7 @@ STATE.md.
   expected end, from the reference's timing and with its read-out and
   review, lies past it.
 - **Cost limit:** a program has one when the environment rules file names
-  a ledger, and only then. Every rule of this skill about the ledger,
+  a ledger or the task names a limit, and only then. Every rule of this skill about the ledger,
   reservations, entries and settling holds under a cost limit and for no
   other program: without one, paid runs launch with no reservation. The
   limit lives in the ledger, which its owner created; the rules file names
@@ -167,9 +167,8 @@ STATE.md.
   launched.
 - **The ledger belongs to its owner.** The loop never creates one, edits
   one, or moves to another, and the ledger's limit holds where the task
-  names a different one. A task that names a cost limit while the rules
-  file names no ledger is a cost limit without its ledger: treat it as a
-  missing file. While the ledger's file is missing, a ledger
+  names a different one. A task that names a limit while the rules file
+  names no ledger has a cost limit whose ledger is missing. While the ledger's file is missing, a ledger
   command fails any other way, or STATE.md names a paid run the ledger does
   not, launch nothing paid, log it for the user with the command that would
   repair it, and check again at every check-in. The check-ins stay: this

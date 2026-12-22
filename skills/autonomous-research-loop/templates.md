@@ -86,7 +86,7 @@ Updated <date>.
 
 ## Budgets
 - Deadline: <none | date and time>
-- Cost: <none | ledger <path>, price <as the rules give it>>
+- Cost: <none | ledger <path or "missing">, price <as the rules give it>>
 
 ## Where it stands
 - Best so far: <run, setting, key numbers vs reference with the noise band>
