@@ -58,10 +58,14 @@ This replaces steps 1 and 2 of SKILL.md's crash handling; steps 3 to 5 hold.
      lost node, a preemption, a failed start, or the code or the data not
      reaching the node
    - **stopped at its limit:** the overrun stop of the rules ended it
-   - **stuck:** queued or running for more than twice the reference's time,
-     its log silent for more than three progress intervals
+   - **stuck:** running for more than twice the reference's time with its
+     log silent for more than three progress intervals, or queued for
+     longer than the queue limit the rules give. Time in the queue is not
+     run time: without such a limit a queued run is waiting, not stuck.
 2. Cancel a stuck run with the rules' cancel command. Cancel only runs whose
-   id STATE.md names.
+   id STATE.md names. A run that was stuck in the queue is a runner fault in
+   step 4; one that was stuck while running is a hang of the run and is not
+   resubmitted unchanged.
 3. Settle the ledger entry of every ended run with what it cost, crashed and
    cancelled ones included.
 4. A runner fault is "killed from outside" in step 3 of SKILL.md: resubmit
