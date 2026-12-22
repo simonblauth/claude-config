@@ -80,9 +80,10 @@ When a bar is missed, the loop finds out why before it hands anything over.
 ## When the target is not reached
 
 A kill criterion met, or a budget spent with the bar still missed, is the
-owner's decision and not the builder's. File one issue labelled for the
-owner (`ready-for-human` for `maintain`): the verdict, what bounded it, and
-the ways forward (another approach, a bar the evidence could support,
+owner's decision and not the builder's. File one issue, labelled like a
+finding, whose title and first line say it is a decision for the owner, so
+the builder's triage hands it on: the verdict, what bounded it, and the
+ways forward (another approach, a bar the evidence could support,
 stopping), each with its cost and your recommendation. The request stays
 open. Units that do not depend on the answer go on.
 
