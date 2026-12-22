@@ -50,6 +50,14 @@ where speed is, performance.md holds and treats agreement as its gate.
 - **Strata are cases and regions.** Guard the case and the region where the
   output is smallest or changes fastest; an aggregate inside the band can
   hide one region far outside it.
+- **Many comparisons need a joint criterion.** With many cases and regions
+  some differences fall outside a band by chance alone, so "every one
+  inside the band" fails a correct implementation. Register how the unit is
+  judged as a whole: the share of comparisons allowed outside the band,
+  from the band's own coverage, or a test on the distribution of the
+  differences in units of the band; and beside it a cap that no single
+  difference may pass. The reference against itself must pass the same
+  criterion.
 - **A difference smaller than the band is not agreement shown,** only
   disagreement not shown. Name the size of difference the unit could have
   detected. More samples narrow it, at a cost the registration states.
