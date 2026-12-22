@@ -87,6 +87,36 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.path.exists())
 
+    def test_an_amount_that_exactly_fits_is_reserved(self):
+        for limit, first, second in ((10, '9.9', '0.1'), ('0.3', '0.1', '0.2')):
+            path = Path(self.dir.name) / f'exact-{limit}.json'
+            self.ok('init', path, '--limit', limit, '--unit', 'EUR')
+            self.ok('reserve', path, first, '--label', 'a')
+            self.ok('reserve', path, second, '--label', 'b')
+            self.assertEqual(json.loads(self.ok('status', path))['left'], 0.0)
+            self.assertEqual(self.run_ledger('reserve', path, '0.01', '--label', 'c').returncode, 1)
+
+    def test_a_ledger_that_cannot_be_read_is_not_a_spent_budget(self):
+        broken = ('{"limit": 100, "unit": "EUR", "entries": [],}', '{"limit": 100, "unit": "EUR"}',
+                  '{"limit": "a lot", "unit": "EUR", "entries": []}', '[]',
+                  '{"limit": 100, "unit": "EUR", "entries": [{"id": "r1"}]}')
+        for text in broken:
+            self.path.write_text(text)
+            for command in (('reserve', self.path, 5, '--label', 'x'), ('status', self.path),
+                            ('settle', self.path, 'r1', 1)):
+                result = self.run_ledger(*command)
+                self.assertEqual(result.returncode, 2, (text, command, result.stderr))
+                self.assertNotIn('Traceback', result.stderr)
+            self.assertEqual(self.path.read_text(), text)
+
+    def test_a_ledger_whose_folder_takes_no_lock_is_not_a_spent_budget(self):
+        self.ok('init', self.path, '--limit', 100, '--unit', 'EUR')
+        self.path.parent.chmod(0o500)
+        self.addCleanup(self.path.parent.chmod, 0o700)
+        result = self.run_ledger('reserve', self.path, 5, '--label', 'x')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+
     def test_reservations_from_several_sessions_never_pass_the_limit(self):
         self.ok('init', self.path, '--limit', 100, '--unit', 'EUR')
         runs = [subprocess.Popen([sys.executable, str(SCRIPT), 'reserve', str(self.path), '30', '--label', f'r{i}'],

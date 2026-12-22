@@ -9,11 +9,13 @@
     ledger.py settle PATH ID ACTUAL              replace the entry's hold with what the run cost
     ledger.py status PATH                        limit, spent, reserved, left and the open entries, as JSON
 
-Exit 2 is a refusal for any other reason. The limit changes only by editing the file.
+Exit 2 is a refusal for any other reason, a ledger that cannot be read or locked included. The limit
+changes only by editing the file.
 """
 import argparse
 import contextlib
 import datetime
+import decimal
 import fcntl
 import json
 import math
@@ -54,13 +56,50 @@ def save(path, ledger):
     os.replace(scratch, path)
 
 
+class Unusable(Exception):
+    """The ledger cannot be read, locked or written: no statement about the budget."""
+
+
+def exact(value):
+    # Amounts are decimal money: a binary float sum of 9.9 and 0.1 misses 10 and refuses what fits.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise Unusable(f'not an amount: {value!r}')
+    return decimal.Decimal(repr(value))
+
+
+def read(path):
+    try:
+        ledger = json.loads(path.read_text())
+        for entry in ledger['entries']:
+            if not isinstance(entry['id'], str) or not isinstance(entry['label'], str):
+                raise Unusable('an entry needs a text id and label')
+            exact(entry['reserved'])
+            if entry['spent'] is not None:
+                exact(entry['spent'])
+        exact(ledger['limit'])
+        if not isinstance(ledger['unit'], str):
+            raise Unusable('the unit is text')
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Unusable(f'{type(error).__name__}: {error}') from error
+    return ledger
+
+
 def totals(ledger):
-    spent = sum(entry['spent'] for entry in ledger['entries'] if entry['spent'] is not None)
-    reserved = sum(entry['reserved'] for entry in ledger['entries'] if entry['spent'] is None)
-    return spent, reserved, ledger['limit'] - spent - reserved
+    zero = decimal.Decimal(0)
+    spent = sum((exact(entry['spent']) for entry in ledger['entries'] if entry['spent'] is not None), zero)
+    reserved = sum((exact(entry['reserved']) for entry in ledger['entries'] if entry['spent'] is None), zero)
+    return spent, reserved, exact(ledger['limit']) - spent - reserved
 
 
 def main():
+    try:
+        return run()
+    except (Unusable, OSError) as error:
+        sys.stderr.write(f'the ledger cannot be used: {error}\n')
+        return 2
+
+
+def run():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     init = commands.add_parser('init')
@@ -90,16 +129,17 @@ def main():
                 return 2
             save(path, {'limit': args.limit, 'unit': args.unit, 'entries': []})
             return 0
-        ledger = json.loads(path.read_text())
+        ledger = read(path)
         spent, reserved, left = totals(ledger)
         if args.command == 'status':
             print(json.dumps({
-                'limit': ledger['limit'], 'unit': ledger['unit'], 'spent': spent, 'reserved': reserved, 'left': left,
+                'limit': ledger['limit'], 'unit': ledger['unit'], 'spent': float(spent),
+                'reserved': float(reserved), 'left': float(left),
                 'open': [{'id': entry['id'], 'label': entry['label'], 'reserved': entry['reserved']}
                          for entry in ledger['entries'] if entry['spent'] is None]}))
             return 0
         if args.command == 'reserve':
-            if args.amount > left:
+            if exact(args.amount) > left:
                 sys.stderr.write(f"over budget: {args.amount:g} asked, {left:g} {ledger['unit']} left "
                                  f"of {ledger['limit']:g}\n")
                 return 1
