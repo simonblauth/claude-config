@@ -43,6 +43,7 @@ DEFAULTS = {
     'improve_days': 14,
     'architecture_lines': 5000,
     'architecture_days': 60,
+    'architecture_first': False,
     'audit_backlog': 3,
 }
 PIPELINE = {'needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix'}
@@ -234,6 +235,9 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
         last = state['audits'][same(repo)][kind] = {'sha': head, 'date': now.isoformat(), 'baseline': True}
     if last is None:
         status = {'due': True, 'reason': 'never audited', 'scope': 'full'}
+    elif last.get('baseline') and config['architecture_first']:
+        # Only a baseline so far: the config asks for one full review before churn decides.
+        status = {'due': True, 'reason': 'never reviewed', 'scope': 'full'}
     else:
         churn = {'lines': 0, 'files': 0}
         if last['sha'] != head:
