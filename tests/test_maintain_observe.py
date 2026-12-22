@@ -641,6 +641,20 @@ class ObserveTests(unittest.TestCase):
         self.assertTrue(repos['acme/units']['audits']['improve']['due'])
         self.assertEqual(self.state()['audits']['acme/parser']['architecture']['sha'], 'h1')
 
+    def test_a_first_architecture_review_is_due_only_when_the_config_asks_for_it(self):
+        self.repo('acme/parser')
+        self.repo('acme/units')
+        self.observe()
+        self.config('charters = ["acme/maintaining"]\narchitecture_first = true')
+        _, repos = self.observe()
+        review = repos['acme/parser']['audits']['architecture']
+        self.assertEqual((review['due'], review['scope']), (True, 'full'))
+        # Once a review is recorded, the baseline is gone and churn decides again.
+        self.run_script('record', '--audit', 'architecture', 'acme/parser', 'h1')
+        _, repos = self.observe()
+        self.assertFalse(repos['acme/parser']['audits']['architecture']['due'])
+        self.assertTrue(repos['acme/units']['audits']['architecture']['due'])
+
     def test_later_audit_waits_for_churn_age_and_a_short_backlog(self):
         self.config('charters = ["acme/maintaining"]\nimprove_lines = 100\nimprove_days = 0\naudit_backlog = 2')
         self.repo('acme/parser')

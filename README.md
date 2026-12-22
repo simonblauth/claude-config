@@ -135,7 +135,9 @@ skills = ["some-skill", "another-skill"]
   `respect_quota` (`true`: a wake starts nothing new once the session's usage status
   is past `allowed`), `improve_lines` (1500 changed lines) and `improve_days` (14)
   before the next `improve` audit of a repo, `architecture_lines` (5000) and
-  `architecture_days` (60) for an architecture review, and `audit_backlog` (3 open
+  `architecture_days` (60) for an architecture review, `architecture_first` (`false`:
+  a repo's first architecture review waits for that churn; `true` makes one full
+  review due for every repo that has had none), and `audit_backlog` (3 open
   audit issues hold further audits back).
 - `[hooks]` turns on Claude hooks that most machines don't need. Each
   installs into `settings.json` only when set to `true`. The one hook so far is
