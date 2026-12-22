@@ -65,6 +65,13 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(self.status()['left'], -10.0)
         self.assertEqual(self.run_ledger('reserve', self.path, 1, '--label', 'unit 2').returncode, 1)
 
+    def test_a_run_that_never_started_settles_at_nothing(self):
+        self.ok('init', self.path, '--limit', 100, '--unit', 'EUR')
+        entry = self.ok('reserve', self.path, 60, '--label', 'unit 1')
+        self.ok('settle', self.path, entry, 0)
+        status = self.status()
+        self.assertEqual((status['spent'], status['reserved'], status['left'], status['open']), (0.0, 0.0, 100.0, []))
+
     def test_an_entry_settles_once(self):
         self.ok('init', self.path, '--limit', 100, '--unit', 'EUR')
         entry = self.ok('reserve', self.path, 60, '--label', 'unit 1')
