@@ -196,7 +196,8 @@ budget".
    of starting a second one.
 3. **Tooling:** reuse the repo's launcher if it has one and it refuses to start
    when the node is busy (else wrap it); otherwise write one that refuses a
-   busy node (on a remote runner: a submission without its ledger entry),
+   busy node (on a remote runner with a cost limit: a paid submission
+   without its ledger entry),
    runs one config, tees a per-run log, and has a dry-run mode whose
    exit code is not hidden behind a pipe; every launch passes a dry run first.
    Add a compare script (metric at matched progress, per stratum) and the
