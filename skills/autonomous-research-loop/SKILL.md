@@ -263,7 +263,9 @@ On a remote runner, remote-runs.md replaces steps 1 and 2.
    test; the fixed run is a new run under a new name with its own
    registration.
 4. File the crashed run VOID in HISTORY.md and STATE.md with the log lines
-   that show the cause. If no fix is ready, launch the calibration run.
+   that show the cause. If no fix is ready, launch the calibration run on
+   the local node; a remote runner is left idle unless a band needs the
+   run (remote-runs.md).
 5. An environment fault, or a second crash in a row, stops launching: log it
    in STATE.md for the user, leave the node idle, and re-check at every
    check-in; resume the loop once the fault is gone. This is the one idle the
@@ -271,8 +273,10 @@ On a remote runner, remote-runs.md replaces steps 1 and 2.
 
 ### Check-in
 
-1. Read `<research folder>/STATE.md`, then the environment rules file and the
-   subject files it names. Its rules, holds and next actions override this
+1. Read `<research folder>/STATE.md`, then the environment rules file and
+   every file of this skill that its Program section names: the subjects,
+   and remote-runs.md, long-runs.md, feasibility.md and builder.md where
+   they apply. Its rules, holds and next actions override this
    list.
 2. Check the job directly: on the local node the process list,
    `nvidia-smi` and the log's last line; on a remote runner the state
@@ -364,8 +368,9 @@ additions.
   changes what the system outputs or transforms the data first gets a cheap
   check, off the device, that it can move the target at all.
 - **Stop rule:** stop the search when no class has a reachable gain above the
-  noise, or each further run mainly adds design leak; spend the node on
-  calibration or on extending the winner instead. A feasibility program stops
+  noise, or each further run mainly adds design leak; spend the local node
+  on calibration or on extending the winner instead, and submit nothing
+  more to a remote runner. A feasibility program stops
   on feasibility.md's rule.
 - **A lever outside the fixed decisions** is logged for the user as soon as
   the evidence names it (it may be the largest gain).
