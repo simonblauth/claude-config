@@ -1,6 +1,6 @@
 ---
 name: autonomous-research-loop
-description: Autonomous research loop on one node, one reviewed unit of runs at a time, for training recipes, implementation performance and other research with measurable runs. Runs only on /autonomous-research-loop.
+description: Autonomous research loop, one reviewed unit of runs at a time, on the local node or a remote runner, for training recipes, implementation performance and other research with measurable runs. Runs only on /autonomous-research-loop.
 argument-hint: "[environment rules file] [task] | check-in <research folder>"
 disable-model-invocation: true
 ---
@@ -9,8 +9,8 @@ disable-model-invocation: true
 
 ## Overview
 
-One node, one live unit at a time, one change per run, every verdict
-measured against the noise band and the cost. You pick the next unit from the
+One live unit at a time, one change per run, every verdict measured against
+the noise band and the cost. You pick the next unit from the
 finished ones after an independent review. The loop runs on its own.
 
 **Core principle:** never predetermine the queue. Each launch is the single
@@ -25,8 +25,11 @@ STATE.md records which files a program reads:
 |---|---|
 | training.md | the runs train a model |
 | performance.md | the runs time an implementation against a reference implementation |
+| agreement.md | the runs compare an implementation's output with a reference's, such as a port |
 | feasibility.md | the goal is a go or no-go decision on an idea, not its best configuration |
-| long-runs.md | a run takes longer than 10 minutes, the Bash tool's longest timeout |
+| long-runs.md | a run on the local node takes longer than 10 minutes, the Bash tool's longest timeout |
+| remote-runs.md | the environment rules name a remote runner: runs are submitted and execute elsewhere |
+| builder.md | someone else builds the subject's code and this loop measures it |
 | templates.md | writing a prompt, STATE.md, a registration or a report |
 
 ## Arguments
@@ -94,8 +97,8 @@ user.
 
 ## Environment rules
 
-The site's rules (storage, cost, what makes the node busy, paths, project
-rules) live in an **environment rules file**, never in this skill: the path
+The site's rules (storage, cost, where runs execute, paths, project rules)
+live in an **environment rules file**, never in this skill: the path
 given as the argument, else `RESEARCH_RULES.md` in the working directory.
 Its skeleton in templates.md names the required sections.
 
@@ -109,16 +112,18 @@ Its skeleton in templates.md names the required sections.
 
 The loop's own rules, on top of the file:
 
-- One job on the node at a time, busy as the file defines it. The job owns
-  its RAM (`free -g` before anything else runs). Anything it reads (package,
-  entry point, configs, input data) is frozen until it exits.
+- On the local node, one job at a time, busy as the file defines it. The job
+  owns its RAM (`free -g` before anything else runs). Anything it reads
+  (package, entry point, configs, input data) is frozen until it exits. On a
+  remote runner, remote-runs.md holds instead.
 - Reviewers are fresh general-purpose agents, never forks, on the `judgment`
   task of your Models section: a fork inherits your reading.
 
 ## Autonomy
 
 The loop is fully autonomous and never waits for the user. It stops only when
-the user says so, or on the stop rule (Explore and exploit).
+the user says so, on the stop rule (Explore and exploit), or on a budget
+(Budgets).
 
 - Restate the task and the plan, then proceed without waiting for a go.
 - A question that only the user can answer is logged in STATE.md under
@@ -130,14 +135,58 @@ the user says so, or on the stop rule (Explore and exploit).
   from there.
 - While the user is away, reports go to STATE.md and HISTORY.md.
 
+## Budgets
+
+A program may carry a deadline, a cost limit, both or neither. They come from
+the task or the environment rules file, never from the loop. Record them in
+STATE.md.
+
+- **Deadline:** the time the user wants the result by. Launch no unit whose
+  expected end, from the reference's timing and with its read-out and
+  review, lies past it.
+- **Cost limit:** for runs that are paid for. The limit lives in a ledger
+  that its owner created; the environment rules file names its path, the
+  price, and what stops a run that overruns. Every `ledger` command below is
+  `uv run --script <this skill's directory>/scripts/ledger.py`.
+  1. Before a paid launch, run `ledger reserve <path> <amount> --label <run>`
+     with the most the run can cost: the price times everything it can use
+     before it is stopped. A run that nothing stops has no such amount:
+     do not launch it. Reserve every run of a unit before launching any of
+     them; when one is refused, settle the others at 0.
+  2. Write the printed entry id into STATE.md beside the run, then launch.
+  3. When the run has ended, however it ended, run `ledger settle <path>
+     <id> <cost>` with its cost, read or computed as the rules say. A launch
+     that never started settles at 0.
+- **Exit 1 from `reserve` is the cost limit:** the run it refused is not
+  launched.
+- **The ledger belongs to its owner.** The loop never creates one, edits
+  one, or moves to another, and the ledger's limit holds where the task
+  names a different one. While the ledger's file is missing, a ledger
+  command fails any other way, or STATE.md names a paid run the ledger does
+  not, launch nothing paid, log it for the user with the command that would
+  repair it, and check again at every check-in. The check-ins stay: this
+  is a wait for the owner's repair, not a spent budget.
+
+**When a unit does not fit a budget,** a smaller one takes its place only
+through a registration of its own that can still be read at that size: a
+run stopped before its judged point, or fewer replicates than the band
+needs, cannot. Work that costs nothing and bears on the objective goes on:
+the pipeline brief, the instrument check, the design review, the analyses in
+the gaps. When neither is left, let a live run finish and file it, write
+the report into STATE.md and HISTORY.md (the run report of templates.md for
+the best so far, or VERDICT.md), remove the check-ins and stop. A budget
+that ends a feasibility program gives feasibility.md's "not shown within
+budget".
+
 ## Before the first launch
 
-1. **Restate** goal metric and its strata, budget per unit, fixed decisions and
+1. **Restate** goal metric and its strata, the budgets, fixed decisions and
    the hard constraints (from the environment rules file, not memory). If the
    user named no metric, take the one the project docs use on real data and
    log it. Name the goal (optimize, or feasibility.md), the subject files,
-   and whether runs are long (time the reference once if unknown); record
-   all three in STATE.md. Ask which levers are
+   where runs execute (the local node, with long-runs.md when the reference
+   takes longer than 10 minutes, timed once if unknown; or remote-runs.md)
+   and the builder if there is one (builder.md); record them in STATE.md. Ask which levers are
    feasible in deployment. Until answered, run only the subject's safe
    levers; the others wait, logged.
 2. **Set up the research folder** (Documentation) with STATE.md from the
@@ -145,7 +194,8 @@ the user says so, or on the stop rule (Explore and exploit).
    of starting a second one.
 3. **Tooling:** reuse the repo's launcher if it has one and it refuses to start
    when the node is busy (else wrap it); otherwise write one that refuses a
-   busy node, runs one config, tees a per-run log, and has a dry-run mode whose
+   busy node (on a remote runner: a submission without its ledger entry),
+   runs one config, tees a per-run log, and has a dry-run mode whose
    exit code is not hidden behind a pipe; every launch passes a dry run first.
    Add a compare script (metric at matched progress, per stratum) and the
    runs.csv generator.
@@ -164,29 +214,31 @@ the user says so, or on the stop rule (Explore and exploit).
 
 ## Unattended operation
 
-- **Check-ins every 45 minutes** with the session cron tool (`CronCreate`,
-  recurring; not the `schedule` skill, whose cloud agents cannot reach this
-  machine), prompt `/autonomous-research-loop check-in <research folder>`.
-  The session's prompt cache lives an hour (per the ScheduleWakeup tool
-  description), and recurring jobs fire up to 15 minutes late (per the
-  CronCreate tool description); 45 minutes stays within the hour. Jobs fire
-  only while the session is idle (same source), so with short runs they
-  restart a loop that stopped. Cron cannot say 45 minutes in one line: use
-  four entries, `7 0-23/3 * * *`, `52 0-23/3 * * *`, `37 1-23/3 * * *`,
-  `22 2-23/3 * * *`. The jobs are session-only and expire after 7 days (per
-  the CronCreate tool description): recreate them at the start of every
-  session. Without `CronCreate`, run the same prompt through the `loop` skill
-  in self-paced mode; record which one runs in STATE.md.
+- **Check-ins every hour,** prompt `/autonomous-research-loop check-in
+  <research folder>`. Create them with the first of these the session has:
+  1. a scheduled task that fires into this session, which outlives a restart
+     of the session;
+  2. the session cron tool (`CronCreate`, recurring, `7 * * * *`), whose
+     jobs end with the session;
+  3. the `loop` skill in self-paced mode.
+
+  A scheduled task that starts a fresh agent elsewhere cannot reach this
+  machine and does not count. Read the chosen tool's description for when
+  its jobs expire and how late they fire, and write into STATE.md which one
+  runs and when it has to be recreated. A check-in fires only while the
+  session is idle, so with short runs it restarts a loop that stopped.
 - **One review at a time:** before ending a turn with a reviewer in flight,
   write "review in progress: <agent>, started <time>" into STATE.md. A
   check-in that finds that line waits for the report instead of starting a
   second review; clear the line when the report is filed. A line older than
   60 minutes, or one whose agent no longer exists (a restart kills it), is
   stale: clear it and start a fresh reviewer.
-- **When no unit can be read against the noise,** spend the node on
-  calibrating the reference, not on another variant.
+- **When no unit can be read against the noise,** the next unit calibrates
+  the reference; it is not another variant.
 
 ### When a run has crashed or hangs
+
+On a remote runner, remote-runs.md replaces steps 1 and 2.
 
 1. Classify first, from the log tail, `dmesg`, `df`, `nvidia-smi` and the
    process list: out of memory (the device, or the host OOM killer ending
@@ -218,12 +270,16 @@ the user says so, or on the stop rule (Explore and exploit).
 1. Read `<research folder>/STATE.md`, then the environment rules file and the
    subject files it names. Its rules, holds and next actions override this
    list.
-2. Check the job directly: the process list, `nvidia-smi`, the log's last
-   line.
+2. Check the job directly: on the local node the process list,
+   `nvidia-smi` and the log's last line; on a remote runner the state
+   command of the environment rules.
 3. Crashed or hanging: When a run has crashed or hangs.
 4. A review in progress and not stale: wait for its report.
-5. A unit ended: The loop, from filing its numbers to the launch.
-6. Reply with two lines of status.
+5. A unit ended: settle every ended paid run (Budgets), then The loop, from
+   filing its numbers to the launch.
+6. With a builder: builder.md's check-in.
+7. The next unit does not fit a budget: Budgets.
+8. Reply with two lines of status.
 
 ## The loop
 
@@ -250,9 +306,16 @@ unit ends -> file its numbers (HISTORY entry, TRIED row, runs.csv, STATE)
 - Implement each change test-first (tdd skill). With long runs, edit in the
   worktree (long-runs.md); with short runs, edit the main tree while nothing
   runs.
-- **Every code change sits behind a config knob whose default reproduces the
-  reference**, so a refuted change stays inert for every later run; if a knob
-  is impossible, revert the change after a REFUTED or VOID verdict. Before a
+- **A change whose old behaviour stays a candidate sits behind a config knob
+  whose default reproduces the reference**, so a refuted change stays inert
+  for every later run. A change for which a knob is impossible is reverted
+  after a REFUTED or VOID verdict.
+- **A defect fix takes no knob:** the old behaviour fails a test of what the
+  subject itself promises, so nothing would ever select it. It is still the
+  unit's one change, registered and measured. Its test decides whether it
+  stays; the verdict says how much of the gap it explains. A fix that stays
+  is committed, and the fixed code is the reference from then on.
+- Before a
   calibration or reference run, check `git diff` that no unreferenced change
   is active.
 - A config diff does not show a code change: check `git diff` for the code
@@ -401,7 +464,10 @@ into it, leave a symlink under the old name.
 | Proxy fit used as a design | Audit feature sources; label it an information check |
 | Correction only in prose | The TRIED row, STATE, RECIPE, FINDINGS too |
 | A cited file left in the session's temp dir | Copy it into the research folder |
-| Check-ins lost with the session | Recreate the crons at every session start |
+| Check-ins lost with the session | Prefer a scheduled task; recreate session crons at every session start |
+| A paid run launched before its reservation | Reserve, write the id into STATE.md, then launch |
+| A run cut down to fit what the ledger has left | Exit 1 is the limit; a cheaper unit needs its own registration and must stay readable |
+| A knob that keeps a bug selectable | A defect fix is a tested change without a knob |
 | A second reviewer started by a check-in | "Review in progress" line in STATE.md |
 | Retrying a crash unchanged | Classify first; a fix is a new run |
 | Absolute cost cap | Relative, from a benchmark |

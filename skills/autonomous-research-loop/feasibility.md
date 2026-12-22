@@ -13,8 +13,8 @@ Before any unit, write the program's registration at the top of HISTORY.md:
   stratum guards, against a named baseline.
 - **Kill criteria:** results that mean no-go, each able to occur given what
   is known.
-- **Budget:** units or wall time. When it is spent, the answer is "not shown
-  within budget".
+- **Budget:** units, a deadline or a cost limit (SKILL.md, Budgets). When it
+  is spent, the answer is "not shown within budget".
 
 The bar and the criteria change only through a new HISTORY entry that says
 why, and the verdict lists every change.

@@ -17,11 +17,16 @@ read (e.g. training through local caches, analyses on metadata or small
 slices, never bulk copies)>
 
 ## Cost
-<what may add cost beyond running this machine, if anything>
+<what may add cost beyond running this machine, if anything. Where runs are
+paid for: the price (e.g. per node-hour), how a finished run's cost is read
+or computed, what stops a run that overruns, and the path of the ledger>
 
-## Node busy
-<the checks that show the node is busy, e.g. a process in
-nvidia-smi --query-compute-apps, or a training driver in ps>
+## Runs
+<where runs execute. The local node: the checks that show it is busy, e.g. a
+process in nvidia-smi --query-compute-apps, or a training driver in ps. A
+remote runner: the commands that submit a run, read its state, fetch its
+results and logs, and cancel it; how the code reaches it; how many runs may
+be live at once>
 
 ## Paths
 - Python: <env python>
@@ -38,13 +43,14 @@ environment rules file and STATE.md's rules pasted verbatim into their slots.
 
 ```
 HARD RULES (binding):
-- CPU only: prefix python with CUDA_VISIBLE_DEVICES="". A live job owns the
-  node's GPU and RAM: load no dataset, cache or checkpoint beside it, and
+- CPU only: prefix python with CUDA_VISIBLE_DEVICES="". A live local job owns
+  the node's GPU and RAM: load no dataset, cache or checkpoint beside it, and
   edit nothing it reads.
 - Read-only on the repo and every data path; scratch only under
   <scratchpad>/<task>/.
 - <For an edit task only:> edit only inside <worktree>.
-- No git commits, pushes or remote writes. Launch no runs.
+- No git commits, pushes or remote writes. Launch and submit no runs, and
+  never call the ledger.
 - Never propose a lever the rules below forbid.
 - Reply with your report as your final message (under <N> words); do not write
   a report file.
@@ -72,27 +78,38 @@ Updated <date>.
 ## Program
 - Goal: <optimize | feasibility (feasibility.md)>
 - Subjects: <subject files, or "slots in DEFINITIONS.md">
-- Runs: <long (long-runs.md) | short>; the reference run takes <time>
+- Runs: <local, long (long-runs.md) | local, short | remote
+  (remote-runs.md)>; the reference run takes <time>
+- Builder: <none | issues in <owner/repo>, measurement label <label>
+  (builder.md)>
+
+## Budgets
+- Deadline: <none | date and time>
+- Cost: <none | ledger <path>, price <as the rules give it>>
 
 ## Where it stands
 - Best so far: <run, setting, key numbers vs reference with the noise band>
-- Running: <unit, what it tests, pre-registration heading in HISTORY.md, ETA>
+- Running: <unit, what it tests, pre-registration heading in HISTORY.md, ETA;
+  for a remote run its commit, its run id and its ledger entry>
 - Next candidates (chosen only after the review): <list>
 
 ## Rules and holds (binding)
 - Environment rules: <path>; re-read at every check-in.
 - The loop runs autonomously and never waits for the user; it stops only when
-  the user says so or on the stop rule.
+  the user says so, on the stop rule or on a budget.
 - <every rule the user gave, verbatim, with date>
 
 ## Check-ins
-- <CronCreate, four entries | loop skill>, prompt
-  `/autonomous-research-loop check-in <research folder>`, created <date>.
-  Session-only: recreate at the start of every session.
+- <scheduled task | CronCreate | loop skill>, prompt
+  `/autonomous-research-loop check-in <research folder>`, id <id>, created
+  <date>, recreate <when its tool's description says it ends>.
 - Review in progress: <none | agent, started time>
 
 ## Decisions logged for the user (never blocking)
 - <question, the default taken, when>
+
+## Hand-offs (with a builder)
+- <issue, what it asks of whom, the unit that re-runs when it closes>
 
 ## Next actions
 - <what the next check-in does>
