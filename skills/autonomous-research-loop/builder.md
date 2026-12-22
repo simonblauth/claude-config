@@ -30,8 +30,8 @@ check-ins go on.
 ## Requests: from the builder to the loop
 
 A **request** is an open issue with the measurement label. It asks whether
-something that was built meets a bar, for example "the photon transport
-matches the reference in the water phantom within the noise band". The
+something that was built meets a bar, for example "the parser's output
+matches the reference's on the conformance cases within the tolerance". The
 builder's plan lets later issues depend on it, so the build waits for the
 verdict.
 
