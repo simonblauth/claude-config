@@ -13,8 +13,10 @@ Before any unit, write the program's registration at the top of HISTORY.md:
   stratum guards, against a named baseline.
 - **Kill criteria:** results that mean no-go, each able to occur given what
   is known.
-- **Budget:** units, a deadline or a cost limit (SKILL.md, Budgets). When it
-  is spent, the answer is "not shown within budget".
+- **Budget:** the program's deadline or cost limit (SKILL.md, Budgets), or
+  a count of units the task names; "none" when the user set none. The loop
+  sets no budget of its own. When one is spent, or the next unit would pass
+  the count, the answer is "not shown within budget".
 
 The bar and the criteria change only through a new HISTORY entry that says
 why, and the verdict lists every change.
