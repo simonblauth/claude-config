@@ -19,7 +19,8 @@ slices, never bulk copies)>
 ## Cost
 <what may add cost beyond running this machine, if anything. Where runs are
 paid for: the price (e.g. per node-hour), how a finished run's cost is read
-or computed, what stops a run that overruns, and the path of the ledger>
+or computed, what stops a run that overruns, and, when the owner set a cost
+limit, the path of its ledger>
 
 ## Runs
 <where runs execute. The local node: the checks that show it is busy, e.g. a
@@ -90,7 +91,8 @@ Updated <date>.
 ## Where it stands
 - Best so far: <run, setting, key numbers vs reference with the noise band>
 - Running: <unit, what it tests, pre-registration heading in HISTORY.md, ETA;
-  for a remote run its commit, its run id and its ledger entry>
+  for a remote run its commit, its run id and, under a cost limit, its
+  ledger entry>
 - Next candidates (chosen only after the review): <list>
 
 ## Rules and holds (binding)

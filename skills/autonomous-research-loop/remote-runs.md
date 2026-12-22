@@ -10,7 +10,7 @@ names none.
 
 - **A run is a submission.** Give each one a name no earlier submission had.
   Its id goes into STATE.md in the turn that submits it, beside its commit
-  and its ledger entry: a submission STATE.md does not name is lost at the
+  and, under a cost limit, its ledger entry: a submission STATE.md does not name is lost at the
   next compaction and still costs.
 - **A run executes a commit, not the working tree.** The registration names
   the commit. The tree is free to edit while the run is live. Getting the
@@ -34,10 +34,14 @@ names none.
 ## Order of a submission
 
 1. Dry run passes.
-2. `ledger reserve` succeeds for every run of the unit, where runs are paid
-   for (SKILL.md, Budgets), and the entry ids are in STATE.md.
+2. Under a cost limit (SKILL.md, Budgets): `ledger reserve` succeeds for
+   every run of the unit, and the entry ids are in STATE.md.
 3. Submit, and write the run's id into STATE.md.
 4. A submission the runner refused settles at 0.
+
+Wherever this file names a reservation, an entry or settling, it means a
+program under a cost limit; without one those words drop out and the rest
+of the rule holds.
 
 ## State
 

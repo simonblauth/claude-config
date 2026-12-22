@@ -146,9 +146,12 @@ STATE.md.
 - **Deadline:** the time the user wants the result by. Launch no unit whose
   expected end, from the reference's timing and with its read-out and
   review, lies past it.
-- **Cost limit:** for runs that are paid for. The limit lives in a ledger
-  that its owner created; the environment rules file names its path, the
-  price, and what stops a run that overruns. Every `ledger` command below is
+- **Cost limit:** a program has one when the environment rules file names
+  a ledger, and only then. Every rule of this skill about the ledger,
+  reservations, entries and settling holds under a cost limit and for no
+  other program: without one, paid runs launch with no reservation. The
+  limit lives in the ledger, which its owner created; the rules file names
+  its path, the price, and what stops a run that overruns. Every `ledger` command below is
   `uv run --script <this skill's directory>/scripts/ledger.py`.
   1. Before a paid launch, run `ledger reserve <path> <amount> --label <run>`
      with the most the run can cost: the price times everything it can use
@@ -164,7 +167,9 @@ STATE.md.
   launched.
 - **The ledger belongs to its owner.** The loop never creates one, edits
   one, or moves to another, and the ledger's limit holds where the task
-  names a different one. While the ledger's file is missing, a ledger
+  names a different one. A task that names a cost limit while the rules
+  file names no ledger is a cost limit without its ledger: treat it as a
+  missing file. While the ledger's file is missing, a ledger
   command fails any other way, or STATE.md names a paid run the ledger does
   not, launch nothing paid, log it for the user with the command that would
   repair it, and check again at every check-in. The check-ins stay: this
@@ -283,8 +288,8 @@ On a remote runner, remote-runs.md replaces steps 1 and 2.
    command of the environment rules.
 3. Crashed or hanging: When a run has crashed or hangs.
 4. A review in progress and not stale: wait for its report.
-5. A unit ended: settle every ended paid run whose entry is still open
-   (Budgets), then The loop, from filing its numbers to the launch.
+5. A unit ended: under a cost limit, settle every ended paid run whose
+   entry is still open (Budgets), then The loop, from filing its numbers to the launch.
 6. With a builder: builder.md's check-in.
 7. The next unit does not fit a budget: Budgets.
 8. Reply with two lines of status.
