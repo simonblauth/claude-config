@@ -106,6 +106,8 @@ Its skeleton in templates.md names the required sections.
   file or section, show the skeleton's headings, and launch nothing, create
   no research folder. At a check-in the same finding stops launching; log it
   in STATE.md.
+- A file written before the Runs section existed has a `Node busy` section
+  in its place: read that as Runs on the local node.
 - Restate the file's rules at the start and record its path in STATE.md.
 - Every subagent prompt starts with the subagent rules block from
   templates.md, which carries the file verbatim.
