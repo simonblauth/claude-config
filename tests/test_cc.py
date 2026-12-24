@@ -332,6 +332,17 @@ class MachineConfigTests(InstallBase):
         self.assertEqual((self.roots['codex']['skills'] / 'mine/references/r.md').read_text(), 'ref\n')
         self.assertEqual((self.roots['antigravity']['plugin'] / 'skills/mine/references/r.md').read_text(), 'ref\n')
 
+    def test_bytecode_caches_in_a_source_are_not_installed(self):
+        self.write('skills/mine/scripts/__pycache__/run.cpython-313.pyc', 'x')
+        self.write('rules/__pycache__/run.cpython-313.pyc', 'x')
+        self.commit()
+        self.with_source()
+        self.install()
+        for target, roots in self.roots.items():
+            for root in roots.values():
+                self.assertEqual(list(root.rglob('__pycache__')), [])
+            self.assertEqual(cc.check_local(cc.config_dir(target), target), [])
+
     def test_only_the_named_skills_and_rules_install(self):
         self.with_source('skills = ["theirs"]\nrules = ["julia"]\n')
         self.install()
@@ -866,6 +877,13 @@ class SkillGroupTests(unittest.TestCase):
     def test_group_folder_installs_its_skills_flat(self):
         self.assertEqual(sorted(cc.skill_files('claude')), [
             'beta/SKILL.md', 'gamma/SKILL.md', 'gamma/scripts/run.py', 'solo/SKILL.md'])
+
+    def test_bytecode_caches_are_not_installed(self):
+        planned = cc.skill_files('claude')
+        cache = self.skills / 'team/gamma/scripts/__pycache__'
+        cache.mkdir()
+        (cache / 'run.cpython-313.pyc').write_bytes(b'x')
+        self.assertEqual(cc.skill_files('claude'), planned)
 
     def test_same_name_in_two_places_fails(self):
         (self.skills / 'team/solo').mkdir()

@@ -613,6 +613,12 @@ def pick(available: dict, wanted: list[str] | str, what: str, repo: str) -> dict
 VAR = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}")
 
 
+def installable_files(root: Path) -> list[Path]:
+    """Every file under root that installs: all but Python's bytecode caches."""
+    return [f for f in sorted(root.rglob("*"))
+            if f.is_file() and "__pycache__" not in f.relative_to(root).parts]
+
+
 def rule_files(checkouts: list[tuple[dict, Path]]) -> dict[str, bytes]:
     """Every rule file to install, keyed by its path under rules/: this repo's, then each source's picks.
     `{{name}}` in a Markdown rule becomes the config's [vars] value, or `none` when it is not set."""
@@ -620,8 +626,8 @@ def rule_files(checkouts: list[tuple[dict, Path]]) -> dict[str, bytes]:
     origin: dict[str, str] = {}
 
     def files(root: Path) -> dict[str, Path]:
-        return {f.relative_to(root).as_posix(): f for f in sorted(root.rglob("*"))
-                if f.is_file() and f.name != ".gitkeep"} if root.is_dir() else {}
+        return {f.relative_to(root).as_posix(): f for f in installable_files(root)
+                if f.name != ".gitkeep"} if root.is_dir() else {}
 
     def add(found: dict[str, Path], name: str) -> None:
         for rel, f in found.items():
@@ -851,17 +857,16 @@ def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dic
             stage = Path(tmp) / source.name
             shutil.copytree(source, stage)
             apply_patch(source.name, stage, f"compat/{target}")
-            for f in sorted(stage.rglob("*")):
-                if f.is_file():
-                    data = f.read_bytes()
-                    if f.name == "SKILL.md":
-                        text = data.decode("utf-8")
-                        if tasks is not None:
-                            text = fill_skill_models(text, tasks)
-                        if target == "antigravity":
-                            text = antigravity_skill_markdown(text)
-                        data = text.encode("utf-8")
-                    out[f"{source.name}/{f.relative_to(stage).as_posix()}"] = data
+            for f in installable_files(stage):
+                data = f.read_bytes()
+                if f.name == "SKILL.md":
+                    text = data.decode("utf-8")
+                    if tasks is not None:
+                        text = fill_skill_models(text, tasks)
+                    if target == "antigravity":
+                        text = antigravity_skill_markdown(text)
+                    data = text.encode("utf-8")
+                out[f"{source.name}/{f.relative_to(stage).as_posix()}"] = data
     origin = {name: "this repo" for name in {rel.split("/")[0] for rel in out}}
     for source, dest in checkouts:
         available = {d.name: d for d in skill_dirs(dest / "skills")}
@@ -869,12 +874,11 @@ def skill_files(target: str, checkouts: Sequence[tuple[dict, Path]] = ()) -> dic
             if name in origin:
                 raise RuntimeError(f"skill {name} comes from both {origin[name]} and {source['repo']}")
             origin[name] = source["repo"]
-            for f in sorted(skill.rglob("*")):
-                if f.is_file():
-                    data = f.read_bytes()
-                    if target == "antigravity" and f.name == "SKILL.md":
-                        data = antigravity_skill_markdown(data.decode("utf-8")).encode("utf-8")
-                    out[f"{name}/{f.relative_to(skill).as_posix()}"] = data
+            for f in installable_files(skill):
+                data = f.read_bytes()
+                if target == "antigravity" and f.name == "SKILL.md":
+                    data = antigravity_skill_markdown(data.decode("utf-8")).encode("utf-8")
+                out[f"{name}/{f.relative_to(skill).as_posix()}"] = data
     return out
 
 
