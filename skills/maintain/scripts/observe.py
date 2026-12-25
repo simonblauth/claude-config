@@ -541,6 +541,12 @@ def main(argv=None):
         print('new work may start' if allowed else f'outside the window {config["window"]}: start nothing new')
         return 0 if allowed else 1
     if args.command == 'record':
+        # A wake looks a record up by the full name, so one stored under a bare name is never found.
+        named = [*(args.served or []), *(group[at] for group, at in (
+            (args.audit, 1), (args.verdict, 0), (args.unstacked, 0), (args.release, 0)) if group)]
+        for repo in named:
+            if not re.fullmatch(r'[^/\s]+/[^/\s]+', repo):
+                parser.error(f'{repo}: name the repo as owner/name, so nothing is recorded')
         for repo in args.served or []:
             state['served'][same(repo)] = now.isoformat(timespec='seconds')
         if args.audit:
