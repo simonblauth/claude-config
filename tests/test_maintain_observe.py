@@ -621,6 +621,20 @@ class ObserveTests(unittest.TestCase):
                 self.assertTrue(repo['quiet'])
                 self.assertEqual(self.nexts(pull(2, base=base, sha='pushed'), *below)[0][2], 'gate')
 
+    def test_a_record_needs_the_repo_with_its_owner(self):
+        self.batched()
+        state = self.base / 'state' / 'claude-config' / 'maintain.json'
+        before = state.read_text()
+        for args in (('--release', 'parser', '20'), ('--served', 'acme/units', 'parser'),
+                     ('--audit', 'improve', 'parser', 'h2'), ('--verdict', 'parser', '2', 'settled'),
+                     ('--unstacked', 'parser', '2'), ('--release', 'acme/parser/extra', '20'),
+                     ('--release', '/parser', '20')):
+            with self.subTest(args=args):
+                out = self.run_script('record', *args, check=False)
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn('owner/name', out.stderr)
+                self.assertEqual(state.read_text(), before)
+
     def test_records_of_closed_pull_requests_are_dropped_and_unknown_verdicts_refused(self):
         self.verdict(pull(1), 'sent-back')
         self.verdict(pull(2), 'sent-back')
