@@ -1,11 +1,11 @@
 ---
 name: brief
-description: Use when the user starts the workday or week, asks what is on today or this week, or wants to plan and prioritize their day from the vault.
+description: Use when the user starts the workday or week, asks what is on today or this week, has a few hours free and asks what is open, or wants to plan and prioritize their day from the vault.
 ---
 
 # Brief
 
-The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both first. This skill holds the procedure only.
+The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both first. This skill holds the procedure only. Where the vault's `CLAUDE.md` replaces a step, follow the vault.
 
 The brief is a **proposal**. Until the user confirms the plan, it changes nothing in the vault.
 

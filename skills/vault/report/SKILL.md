@@ -5,7 +5,7 @@ description: Use when the user asks for a status report, a progress summary, or 
 
 # Report
 
-The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both first. This skill holds the procedure only.
+The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both first. This skill holds the procedure only. Where the vault's `CLAUDE.md` replaces a step, follow the vault.
 
 A report reads the vault and changes nothing in it.
 
