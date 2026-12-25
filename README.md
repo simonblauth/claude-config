@@ -190,8 +190,9 @@ The skills under `skills/vault/` keep a private markdown vault of projects,
 tasks, and research notes in its own git repo at `$VAULT_DIR` (default
 `~/vault`). Ask Claude to set up a vault: the `setup-vault` skill creates one
 from the template in `skills/vault/setup-vault/assets/vault/`, whose rules fix
-the note formats every vault skill reads. The same skill updates an existing
-vault when the template changes.
+the note formats every vault skill reads. The `recall` skill looks things up in
+the vault while an agent works in another repo. `setup-vault` also updates an
+existing vault when the template changes.
 
 ## Instructions and settings
 
