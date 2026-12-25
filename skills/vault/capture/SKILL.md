@@ -5,7 +5,7 @@ description: Use when the user mentions something to keep for later, such as a t
 
 # Capture
 
-The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both before the first capture of a session. This skill holds the procedure only.
+The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both before the first capture of a session. This skill holds the procedure only. Where the vault's `CLAUDE.md` replaces a step, follow the vault.
 
 A capture is a quick save. Interrupt the user's current work as little as possible.
 

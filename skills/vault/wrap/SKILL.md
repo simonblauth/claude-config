@@ -5,7 +5,7 @@ description: Use when the user ends the workday or the week, says they are wrapp
 
 # Wrap
 
-The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both first. This skill holds the procedure only.
+The vault lives at `$VAULT_DIR` (default `~/vault`). Its `CLAUDE.md` and `schema.yaml` hold the rules and formats. Read both first. This skill holds the procedure only. Where the vault's `CLAUDE.md` replaces a step, follow the vault.
 
 ## Pick the mode
 

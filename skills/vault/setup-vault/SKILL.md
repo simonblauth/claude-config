@@ -15,9 +15,10 @@ The vault lives at `$VAULT_DIR` (default `~/vault`). Resolve `assets/vault/` aga
 2. When the directory exists and holds anything, stop and follow **Update** instead.
 3. Copy `assets/vault/` into the directory, hidden files included. Rename `vault-rules.md` to `CLAUDE.md`. Run `chmod +x .githooks/pre-commit`.
 4. In the directory, run `git init`, `git config core.hooksPath .githooks`, and `uv run --script tools/check.py`, which must print nothing.
-5. Commit everything as `Set up vault from template`. The pre-commit hook runs the checker. With a remote, add it as `origin` and run `git push -u origin HEAD`.
-6. When the directory is not `~/vault`, tell the user to set `VAULT_DIR` to it in their shell profile.
-7. Offer the `dashboard` skill's **Create**.
+5. The template fits a workday rhythm: a brief and a wrap per day, rolled up each week. When the user wants another one, such as private projects picked up now and then, agree on it, then change `docs/design.md` and `CLAUDE.md` in the vault. The vault skills follow the vault where its `CLAUDE.md` replaces a step.
+6. Commit everything as `Set up vault from template`. The pre-commit hook runs the checker. With a remote, add it as `origin` and run `git push -u origin HEAD`.
+7. When the directory is not `~/vault`, tell the user to set `VAULT_DIR` to it in their shell profile.
+8. Offer the `dashboard` skill's **Create**.
 
 The vault is created when the commit exists, the hook runs on commit, and, with a remote, the push succeeded.
 
