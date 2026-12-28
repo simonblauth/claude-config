@@ -5,7 +5,7 @@
 """Vendor, install and drift-check Claude Code and Codex skills.
 
   vendor [name ...]   fetch upstream into skills/, record sha, copy licenses
-  install --target claude|codex|antigravity|all   copy instructions, skills and settings
+  install [--target claude|codex|antigravity|all]   copy instructions, skills and settings
   check [--daily]     report upstream and local drift, change nothing
 
 Nothing is symlinked and nothing auto-applies. Windows, WSL and Linux take
@@ -542,14 +542,14 @@ def machine_config() -> dict:
     """This machine's settings. They live outside the repo, so the public repo never names a private source."""
     path = machine_config_path()
     if not path.exists():
-        return {"review": {}, "vars": {}, "vault": {}, "hooks": {}, "sources": [],
+        return {"review": {}, "vars": {}, "vault": {}, "hooks": {}, "sources": [], "targets": ["claude"],
                 "models": model_policy({}, path)}
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{path}: {e}") from e
     # The maintain skill's observe script reads [maintain] and checks its keys itself.
-    unknown = set(data) - {"review", "vars", "vault", "hooks", "sources", "models", "maintain"}
+    unknown = set(data) - {"review", "vars", "vault", "hooks", "sources", "models", "maintain", "targets"}
     if unknown:
         raise ValueError(f"{path}: unknown key(s) {', '.join(sorted(unknown))}")
     for key in ("review", "vars", "vault", "hooks", "maintain"):
@@ -557,6 +557,10 @@ def machine_config() -> dict:
             raise ValueError(f"{path}: {key} is a table, [{key}]")
     if not isinstance(data.get("sources", []), list) or not all(isinstance(s, dict) for s in data.get("sources", [])):
         raise ValueError(f"{path}: sources is a list of tables, [[sources]]")
+    chosen = data.get("targets", ["claude"])
+    if (not isinstance(chosen, list) or not chosen or not all(t in TARGETS for t in chosen)
+            or len(set(chosen)) != len(chosen)):
+        raise ValueError(f"{path}: targets is a list of one or more of {', '.join(TARGETS)}, each once")
     review = data.get("review", {})
     if set(review) - {"default"} or review.get("default", "subagent") not in REVIEWERS:
         raise ValueError(f"{path}: [review] takes only default, one of {', '.join(REVIEWERS)}")
@@ -583,6 +587,7 @@ def machine_config() -> dict:
         if not source["rules"] and not source["skills"]:
             raise ValueError(f"{path}: source {source['repo']} picks nothing; set rules or skills")
     return {"review": review, "vars": variables, "vault": vault, "hooks": hooks, "sources": sources,
+            "targets": chosen,
             "models": model_policy(data.get("models", {}), path)}
 
 
@@ -1155,7 +1160,10 @@ def install_target(target: str, planned: dict[str, dict[str, bytes]]) -> None:
 
 
 def targets(args) -> tuple[str, ...]:
-    return TARGETS if args.target == "all" else (args.target,)
+    if args.target:
+        return TARGETS if args.target == "all" else (args.target,)
+    # Claude's startup hook passes no --target, and a hook emits one runtime's JSON.
+    return ("claude",) if getattr(args, "hook", False) else tuple(machine_config()["targets"])
 
 
 def cmd_install(args) -> int:
@@ -1411,13 +1419,14 @@ def main() -> int:
     p = argparse.ArgumentParser(prog="cc.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
+    target_help = "default: targets in the machine config, or claude"
 
     v = sub.add_parser("vendor", help="fetch upstream skills into skills/")
     v.add_argument("names", nargs="*")
     v.set_defaults(func=cmd_vendor)
 
     i = sub.add_parser("install", help="copy instructions, skills and settings to selected runtimes")
-    i.add_argument("--target", choices=(*TARGETS, "all"), default="claude")
+    i.add_argument("--target", choices=(*TARGETS, "all"), help=target_help)
     i.set_defaults(func=cmd_install)
 
     c = sub.add_parser("check", help="report drift, change nothing")
@@ -1426,7 +1435,7 @@ def main() -> int:
     c.add_argument("--local-only", action="store_true", help="skip the network")
     c.add_argument("--hook", action="store_true",
                    help="emit SessionStart hook JSON instead of plain text")
-    c.add_argument("--target", choices=(*TARGETS, "all"), default="claude")
+    c.add_argument("--target", choices=(*TARGETS, "all"), help=target_help)
     c.set_defaults(func=cmd_check)
 
     args = p.parse_args()

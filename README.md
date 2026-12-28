@@ -10,13 +10,13 @@ Requires [uv](https://docs.astral.sh/uv/) and Git. uv supplies Python 3.11+,
 and the startup hooks run `cc.py` through it.
 
 ```sh
-uv run --script cc.py install --target all
-uv run --script cc.py check --target all --local-only
+uv run --script cc.py install
+uv run --script cc.py check --local-only
 uv run --script cc.py vendor [name ...]
 ```
 
-`--target` accepts `claude`, `codex`, `antigravity`, or `all`; it defaults to `claude` for
-existing commands and hooks. `vendor` updates the shared sources for all targets.
+`--target` accepts `claude`, `codex`, `antigravity`, or `all`. Without it, `install` and
+`check` use `targets` from the [machine config](#machine-config), or `claude` when that is not set. `vendor` updates the shared sources for all targets.
 
 | Content | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
@@ -77,6 +77,8 @@ A source can be a private repo, and naming it here would publish it. With no fil
 nothing changes.
 
 ```toml
+targets = ["claude", "codex"]   # what install and check cover without --target
+
 [review]
 default = "subagent"            # copilot, subagent, claude or codex
 
@@ -118,6 +120,8 @@ ref = "main"                    # optional, defaults to the remote's default bra
 skills = ["some-skill", "another-skill"]
 ```
 
+- `targets` goes above the first table, or TOML reads it as a key of that table.
+  `check --hook` ignores it and checks `claude` unless `--target` names another.
 - `review.default` adds a line to both runtimes' global instructions. `issue-to-pr`
   and `review-loop` take it as their reviewer when no `--reviewer` is given.
 - A source is a repo with `rules/` and `skills/<name>/SKILL.md` folders. It

@@ -352,6 +352,44 @@ class MachineConfigTests(InstallBase):
         self.assertTrue((claude / 'rules/julia.md').exists())
         self.assertFalse((claude / 'rules/compute.md').exists())
 
+    def main(self, *argv):
+        with patch('sys.argv', ['cc.py', *argv]), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cc.main(), 0)
+        return output.getvalue()
+
+    def installed(self):
+        return {t for t in cc.TARGETS if (cc.install_roots(t).get('plugin') or cc.config_dir(t)).exists()}
+
+    def test_install_and_check_use_the_configured_targets(self):
+        self.config.write_text('targets = ["claude", "codex"]\n')
+        self.main('install')
+        self.assertEqual(self.installed(), {'claude', 'codex'})
+        checked = self.main('check', '--local-only')
+        self.assertIn('(claude)', checked)
+        self.assertIn('(codex)', checked)
+        self.assertNotIn('(antigravity)', checked)
+
+    def test_a_target_argument_overrides_the_configured_targets(self):
+        self.config.write_text('targets = ["claude", "codex"]\n')
+        self.main('install', '--target', 'antigravity')
+        self.assertEqual(self.installed(), {'antigravity'})
+
+    def test_without_configured_targets_only_claude_installs(self):
+        self.main('install')
+        self.assertEqual(self.installed(), {'claude'})
+
+    def test_a_hook_without_a_target_checks_only_claude(self):
+        self.config.write_text('targets = ["codex", "antigravity"]\n')
+        report = json.loads(self.main('check', '--local-only', '--hook'))['systemMessage']
+        self.assertIn('(claude)', report)
+
+    def test_invalid_targets_are_refused(self):
+        for value in ('"claude"', '[]', '["cursor"]', '[1]', '[["claude"]]', '["codex", "codex"]'):
+            with self.subTest(value):
+                self.config.write_text(f'targets = {value}\n')
+                with self.assertRaisesRegex(ValueError, 'config.toml: targets'):
+                    cc.machine_config()
+
     def test_a_source_picks_nothing_by_default(self):
         self.with_source(select='')
         with self.assertRaisesRegex(ValueError, 'config.toml'):
