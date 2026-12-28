@@ -1435,7 +1435,7 @@ def main() -> int:
     c.add_argument("--local-only", action="store_true", help="skip the network")
     c.add_argument("--hook", action="store_true",
                    help="emit SessionStart hook JSON instead of plain text")
-    c.add_argument("--target", choices=(*TARGETS, "all"), help=target_help)
+    c.add_argument("--target", choices=(*TARGETS, "all"), help=f"{target_help}; with --hook, claude")
     c.set_defaults(func=cmd_check)
 
     args = p.parse_args()

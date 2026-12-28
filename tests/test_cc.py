@@ -390,6 +390,12 @@ class MachineConfigTests(InstallBase):
         report = json.loads(self.main('check', '--local-only', '--hook'))['systemMessage']
         self.assertIn('(claude)', report)
 
+    def test_check_help_names_the_hook_default(self):
+        with patch('sys.argv', ['cc.py', 'check', '--help']), \
+                contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+            cc.main()
+        self.assertIn('with --hook, claude', ' '.join(output.getvalue().split()))
+
     def test_invalid_targets_are_refused(self):
         for value in ('"claude"', '[]', '["cursor"]', '[1]', '[["claude"]]', '["codex", "codex"]'):
             with self.subTest(value):
