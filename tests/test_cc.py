@@ -385,6 +385,10 @@ class MachineConfigTests(InstallBase):
         self.main('install')
         self.assertEqual(self.installed(), {'claude'})
 
+    def test_a_config_file_without_targets_checks_only_claude(self):
+        self.config.write_text('[vars]\nx = "1"\n')
+        self.assertEqual(self.checked(), ['claude'])
+
     def test_a_hook_without_a_target_checks_only_claude(self):
         self.config.write_text('targets = ["codex", "antigravity"]\n')
         report = json.loads(self.main('check', '--local-only', '--hook'))['systemMessage']
