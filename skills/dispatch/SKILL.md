@@ -5,7 +5,7 @@ description: >
   per issue, each in its own worktree. Use when the user, or a schedule they
   set, asks to dispatch improve, improve-codebase-architecture, triage or
   issue-to-pr over an owner, a repo, or a list of issues.
-argument-hint: "<owner | owner/repo | owner/repo#N ...> <skill> [skill args] [--parallel N] [--max N] [--max-per-repo N] [--dry-run]"
+argument-hint: "<owner | owner/repo | owner/repo#N ... | gitlab.com/group[/repo[#N]] ...> <skill> [skill args] [--parallel N] [--max N] [--max-per-repo N] [--dry-run]"
 model: {{model:judgment}}
 effort: {{effort:judgment}}
 ---
@@ -23,7 +23,12 @@ Dispatch is a driver. One run takes one **scope**, one **skill** and its argumen
 
 Each run is a single stage, so each stage gets its own schedule. A person steps in by changing a label. Dispatch keeps no state between runs: the labels are the state. The dispatcher's own decisions, such as answering a subagent's question, are `judgment` work. The frontmatter puts dispatch's first turn on it, and later turns, which start when a subagent reports, run on the session's model: start a dispatch session on a `judgment` choice. A run ends with its summary. It never waits inside the conversation for a dependency, a merge or a release: the summary names the run to schedule next, and that run selects what has landed by then.
 
-A scope is an owner, a repo, or, for `issue-to-pr` only, a list of issues written `owner/repo#N`. An issue list names its targets itself, so step 2 checks each named issue instead of searching. Its repos are the repos those issues live in.
+A scope is an owner, a repo, or, for `issue-to-pr` only, a list of issues written `<repo>#N`. Each is written by its **full name**, the form the owned-remotes file uses:
+
+- **GitHub:** `owner` or `owner/repo`. A leading `github.com/` is allowed and dropped.
+- **GitLab:** `<host>/<group>` or `<host>/<group>/<repo>`, subgroups included, such as `gitlab.com/acme/tools/parser`.
+
+A name without a host always means GitHub, so one with three or more parts and no host names nothing: stop and ask for the host. An issue list names its targets itself, so step 2 checks each named issue instead of searching. Its repos are the repos those issues live in.
 
 Arguments:
 
@@ -33,45 +38,44 @@ Arguments:
 - `--dry-run`: run steps 0 to 2 and stop, writing nothing. It prints the targets, and every write a real run would make in steps 2 and 3: stale claims cleared, issues handed back for a failed dependency, labels created.
 - Anything else after the skill name passes through to the skill, for example `quick` or `modernize` for `improve`.
 
-GitHub only. GitLab scopes stop at step 0 with that reason.
+This file says "pull request" for a GitLab merge request too.
 
-## 0. Check ownership
+## 0. Resolve the forge and check ownership
 
-Dispatch runs only on owned remotes, as the global instructions define them. Read the owned-remotes file (on Claude Code, `${CLAUDE_CONFIG_DIR:-~/.claude}/rules/owned-remotes.md`). Each repo in scope must match an entry. An entry marked `(private)` needs `gh repo view <owner>/<repo> --json visibility` to say `PRIVATE`.
+Every command that reads or writes a forge comes from one reference file. A repo's host names it, so an issue list can need both:
+
+- `github.com`, or no host → [references/github.md](references/github.md)
+- a host for which `glab auth status --hostname <host>` succeeds → [references/gitlab.md](references/gitlab.md)
+
+Any other host stops here with that reason. Read the file before you go on. Its sections carry the names this file refers to in bold.
+
+Dispatch runs only on owned remotes, as the global instructions define them. Read the owned-remotes file (on Claude Code, `${CLAUDE_CONFIG_DIR:-~/.claude}/rules/owned-remotes.md`). Each repo in scope must match an entry. An entry marked `(private)` needs the repo to be private by the **Visibility** command.
 
 The owned-remote rules cover every write the four skills make: issues, comments, labels, branches they create, and pull requests. Merging and everything else those rules hold back stays with the user. Invoking dispatch, by hand or from a schedule the user set, also grants one write those rules leave out: creating the missing labels of step 3's label set.
 
-**Done when** every repo in scope is owned or listed as refused. A scope with no owned repo stops here, and the summary says why.
+**Done when** the forge's reference file is in context, and every repo in scope is owned or listed as refused. A scope with no owned repo stops here, and the summary says why.
 
 ## 1. List the repos
 
-For a repo, or an issue list's repos, read each with `gh repo view <owner>/<repo> --json nameWithOwner,visibility,defaultBranchRef,pushedAt`. For a bare owner:
-
-    gh repo list <owner> --no-archived --source --limit 1000 --json nameWithOwner,visibility,defaultBranchRef,pushedAt
-
-A result of exactly 1000 repos means the list is truncated: stop and say so. Forks are left out, because their issues live upstream.
+For a repo, or an issue list's repos, read each one with **One repo**. For an owner or a group, use **All repos**. Both give the default branch, the visibility and the time of the last activity. Archived repos are left out, and so are forks, because their issues live upstream.
 
 ## 2. Select targets
 
-Repo targets come from the table above. For `triage`, a repo qualifies when `gh issue list -R <repo> --search 'no:label' --limit 1` or the same query on `label:needs-triage` returns an issue, or when an open `needs-info` issue has a reply since triage: its newest comment does not start with an attribution line. An attribution line starts with `> *` and holds ` on behalf of `, as the global instructions define it. Older comments start with `> *This was generated by AI`, which counts too. Read those with `gh issue list -R <repo> --label needs-info --limit 200 --json number,comments`. Triage works exactly these issues, so a repo with none of them gets no labels and no subagent.
+Repo targets come from the table above. For `triage`, a repo qualifies when **Triage candidates** returns an unlabelled or a `needs-triage` issue, or when an open `needs-info` issue has a reply since triage: its newest comment does not start with an attribution line. An attribution line starts with `> *` and holds ` on behalf of `, as the global instructions define it. Older comments start with `> *This was generated by AI`, which counts too. Triage works exactly these issues, so a repo with none of them gets no labels and no subagent.
 
-Issue targets for `issue-to-pr`, per repo:
+Issue targets for `issue-to-pr` come from **Ready issues**, per repo: open, labelled `ready-for-agent`, with no assignee and no `agent:claimed`. An assignee means a person has claimed the issue. Drop an issue that an open pull request closes, by **Work in flight**.
 
-    gh issue list -R <repo> --label ready-for-agent --search 'no:assignee -label:agent:claimed' --limit 200 --json number,title,createdAt,closedByPullRequestsReferences
+**Named issues.** For an issue-list scope, read each issue with **One issue**. It must pass what **Ready issues** filters on. Then it takes the in-flight check, the dependency check and the stop rule below like a searched issue. A named issue that fails one is skipped with that reason; the run takes no other issue in its place.
 
-Drop an issue whose `closedByPullRequestsReferences` names an open pull request: work is already in flight. An assignee means a person has claimed it.
+**Dependencies.** An issue's **Depends on** line lists what must land first, as `#N` in the same repo or `<full name>#N` in another. On GitLab, `#N` is an issue and `!N` a merge request, `group/repo#N` without a host is on the same instance, and the two are numbered separately. Read it from the body. The line appears as `**Depends on:** x` and as a list item `- **Depends on**: x`: match the words anywhere in a line. A later triage comment that restates the line replaces it, and the newest such comment wins. Read the **Base** line the same way. Look up each entry with **Dependency state** of the forge the entry is on. It says what counts as landed:
 
-**Named issues.** For an issue-list scope, read each issue with `gh issue view <N> -R <repo> --json number,title,state,labels,assignees,createdAt,closedByPullRequestsReferences`. It must pass what the search above filters on: open, labelled `ready-for-agent`, no assignee, no `agent:claimed`. Then it takes the in-flight check, the dependency check and the stop rule below like a searched issue. A named issue that fails one is skipped with that reason; the run takes no other issue in its place.
+- Every dependency has landed, as a completed issue or a merged pull request: the issue is selectable.
+- A dependency is still open: skip the issue as waiting on it. It becomes selectable on the first run after the dependency lands. The exception is an issue for which the caller names a **stack base**, as the `maintain` skill does: it is selectable, and its run gets that branch as its base.
+- A dependency closed any other way, such as a rejected issue, a duplicate, or a pull request closed unmerged, did not land: swap the issue's `ready-for-agent` for `ready-for-human`, and comment which dependency failed. The comment starts with your attribution line, with the activity `running dispatch`.
 
-**Dependencies.** An issue's **Depends on** line lists what must land first, as `#N` in the same repo or `owner/repo#N` in another. Read it from the body. The line appears as `**Depends on:** x` and as a list item `- **Depends on**: x`: match the words anywhere in a line. A later triage comment that restates the line replaces it, and the newest such comment wins. Read the **Base** line the same way. Look up each entry with `gh api repos/<owner>/<repo>/issues/<N> --jq '{state, state_reason, merged_at: .pull_request.merged_at}'`, which answers for issues and pull requests alike:
+**Stop rule.** A repo holds at most `--max-per-repo` claimed issues. First clear stale claims. A claim is stale when it is more than 24 hours old and no open pull request names the issue: the run that made it died. Its age is the newest entry of **Claim age**. Remove its `agent:claimed` label and report it; the issue is selectable again on the next run. A younger claim may belong to a run that is still working, in this session or another, or one paused by a usage limit: leave it. Then count the repo's remaining open issues labelled `agent:claimed`, and select at most `--max-per-repo` minus that count from the repo this run.
 
-- Every dependency is a closed issue with `state_reason` `completed`, or a pull request with `merged_at` set: the issue is selectable.
-- A dependency is still open: skip the issue as waiting on `#N`. It becomes selectable on the first run after the dependency lands. The exception is an issue for which the caller names a **stack base**, as the `maintain` skill does: it is selectable, and its run gets that branch as its base.
-- A dependency closed any other way, such as `not_planned`, `duplicate`, or a pull request closed unmerged, did not land: swap the issue's `ready-for-agent` for `ready-for-human`, and comment which dependency failed. The comment starts with your attribution line, with the activity `running dispatch`.
-
-**Stop rule.** A repo holds at most `--max-per-repo` claimed issues. First clear stale claims. A claim is stale when it is more than 24 hours old and no open pull request names the issue: the run that made it died. Its age comes from the issue's timeline, `gh api repos/<owner>/<repo>/issues/<N>/timeline --paginate --jq '.[] | select(.event == "labeled" and .label.name == "agent:claimed") | .created_at'`, newest entry. Remove its `agent:claimed` label and report it; the issue is selectable again on the next run. A younger claim may belong to a run that is still working, in this session or another, or one paused by a usage limit: leave it. Then count the repo's remaining open issues labelled `agent:claimed`, and select at most `--max-per-repo` minus that count from the repo this run.
-
-Order repo targets by `pushedAt`, most recent first, and issue targets by `createdAt`, oldest first. Named issues keep the order the list gives them. Then apply `--max`.
+Order repo targets by their last activity, most recent first, and issue targets by their creation, oldest first. Named issues keep the order the list gives them. Then apply `--max`.
 
 **Done when** every selected target is listed with its repo, and every skipped repo and skipped named issue has a reason.
 
@@ -79,7 +83,7 @@ Order repo targets by `pushedAt`, most recent first, and issue targets by `creat
 
 ### Labels
 
-Only a repo with a selected target gets labels, so a scope of many quiet repos costs no writes. Make sure each such repo has the label set below. Read its labels with `gh label list -R <repo> --limit 200 --json name`, and compare names ignoring case, as GitHub does. Create each missing label with `gh label create <name> -R <repo> --color <color> --description "<description>"`. Leave existing labels as they are: no `--force`, no edits, no deletes.
+Only a repo with a selected target gets labels, so a scope of many quiet repos costs no writes. Make sure each such repo has the label set below. Read its labels and create each missing one with the commands of **Labels**, which also says how names compare. Leave existing labels as they are: no edits, no deletes.
 
 | Label | Color | Description |
 |---|---|---|
@@ -105,10 +109,10 @@ A repo where label creation fails is skipped for this run, with the error in the
 
 ### Working copies
 
-Each target gets a clone in the dispatch cache, `~/.cache/dispatch/repos/<owner>/<repo>`. Clone the repo the first time it is needed. Before the first subagent starts, run `git fetch origin` in every clone under `~/.cache/dispatch/repos/`, not only the targets': a run reads sibling clones too, such as a conformance repo, and the preamble tells it every clone is fetched.
+Each target gets a clone in the dispatch cache, at `~/.cache/dispatch/repos/<full name>`: `repos/acme/parser` for a GitHub repo, `repos/gitlab.com/acme/tools/parser` for a GitLab one. Clone the repo the first time it is needed. Before the first subagent starts, run `git fetch origin` in every clone under `~/.cache/dispatch/repos/`, not only the targets': a run reads sibling clones too, such as a conformance repo, and the preamble tells it every clone is fetched.
 
-- **Repo target:** `git worktree add --detach ~/.cache/dispatch/worktrees/<run>/<repo> origin/<default>`. `<run>` is the run's start time as `YYYYmmdd-HHMMSS`.
-- **Issue target:** first claim it with `gh issue edit <n> -R <repo> --add-label agent:claimed`. Read the labels back with `gh issue view`. If the claim is missing, drop the target. `issue-to-pr` cuts its own worktree from the cache clone, at `~/.cache/dispatch/worktrees/<run>/<repo>-<n>`.
+- **Repo target:** `git worktree add --detach ~/.cache/dispatch/worktrees/<run>/<full name> origin/<default>`. `<run>` is the run's start time as `YYYYmmdd-HHMMSS`.
+- **Issue target:** first claim it by adding `agent:claimed` with **Change labels**. Read the labels back with **One issue**. If the claim is missing, drop the target. `issue-to-pr` cuts its own worktree from the cache clone, at `~/.cache/dispatch/worktrees/<run>/<full name>-<n>`.
 
 ## 4. Spawn the subagents
 
@@ -136,7 +140,7 @@ Write the summary to `~/.cache/dispatch/runs/<run>.md` and print it. List:
 - each target's status, the model and effort it ran on, and the URLs of the issues, comments and pull requests it wrote
 - for `issue-to-pr`, a table with one row per pull request: the pull request, its issue, the implementer's model and effort, each review round's reviewer, how the review stopped, and the `CI` line
 - every proposal a subagent reported: problems found outside its task. These are the user's to file or drop, so list them and file nothing.
-- issues waiting on dependencies, each with the `#N` it waits on, and issues handed back because a dependency failed
+- issues waiting on dependencies, each with what it waits on, and issues handed back because a dependency failed
 - stale claims cleared, and targets cut by `--max`
 - the run to schedule next, when issues wait on a dependency or claims are still open
 - each decision the user has to make, in the subagents' `QUESTION:` form: the context, the options with their cost, and a recommendation
