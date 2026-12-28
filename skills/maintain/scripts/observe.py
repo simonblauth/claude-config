@@ -608,13 +608,10 @@ WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
 def version_at(*places, parse=tomllib.loads):
     """A reader for one kind of version file: the first of `places`, each a path of keys, that holds a version.
 
-    It answers None for a file that states no version there, and for one that does not parse.
+    It answers None for a file that states no version there, and raises ValueError for one that does not parse.
     """
     def read(text):
-        try:
-            document = parse(text)
-        except ValueError:
-            return None
+        document = parse(text)
         for place in places:
             found = document
             for key in place:
@@ -632,6 +629,8 @@ VERSION_FILES = {
     'Cargo.toml': version_at(['package', 'version'], ['workspace', 'package', 'version']),
     'package.json': version_at(['version'], parse=json.loads),
 }
+# Stands in for the version of a file that does not parse. No reader answers it.
+UNPARSED = ''
 
 
 def unreleased(source, branch):
@@ -646,19 +645,23 @@ def unreleased(source, branch):
             continue
 
         def version(commit):
-            return read_version(source.file(path, commit['sha']) or '')
+            text = source.file(path, commit['sha'])
+            try:
+                return None if text is None else read_version(text)
+            except ValueError:
+                return UNPARSED
 
         current = version(history[0])
-        if current is None:
+        if current in (None, UNPARSED):
             continue
         changed = history[0]
         for commit in history[1:]:
             found = version(commit)
             if found == current:
                 changed = commit
-            elif found is not None:
+            elif found != UNPARSED:
                 break
-            # A commit without a readable version, such as one with a syntax error, shows no change of it.
+            # A commit whose file does not parse shows no change of the version. One that states none does.
         # The pull request that brought the change is released with it, and so is all that merged before it did.
         brought = source.pulls_of(changed['sha'])
         since = max([changed['date'], *(pr['merged_at'] for pr in brought if pr['merged_at'])], key=stamp)

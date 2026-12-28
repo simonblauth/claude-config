@@ -454,13 +454,23 @@ class ObserveTests(Fixture):
         entry = self.released('pyproject.toml', '[project]\nversion = "{}"\n', ('package.json', '{"version": "3.0.0"}'))
         self.assertEqual(entry['unreleased'], [7])
 
-    def test_a_commit_whose_version_cannot_be_read_is_no_version_change(self):
+    def test_a_commit_whose_version_file_does_not_parse_is_no_version_change(self):
         self.batched()
         self.versions('acme/parser', [('c3', '2026-03-01T00:00:00Z', '1.2.0'), ('c2', '2026-02-15T00:00:00Z', None),
                                       ('c1', '2026-02-01T00:00:00Z', '1.2.0'), ('c0', '2026-01-01T00:00:00Z', '1.1.0')],
                       [(7, LINE, '2026-02-10T00:00:00Z')])
         self.table[f'api repos/acme/parser/contents/Project.toml?ref=c2 {RAW}'] = '<<<<<<< HEAD\nversion = "1.2.0"\n'
         self.assertEqual(self.observe()[1]['acme/parser']['unreleased'], [7])
+
+    def test_a_version_that_was_gone_and_came_back_changed_when_it_came_back(self):
+        self.batched()
+        for name, between in (('file deleted', None), ('version taken out', 'name = "x"\n')):
+            with self.subTest(name):
+                self.versions('acme/parser', [('c3', '2026-03-01T00:00:00Z', '1.2.0'), ('c2', '2026-02-15T00:00:00Z', None),
+                                              ('c1', '2026-02-01T00:00:00Z', '1.2.0')], [(7, LINE, '2026-02-10T00:00:00Z')])
+                if between is None:
+                    del self.table[f'api repos/acme/parser/contents/Project.toml?ref=c2 {RAW}']
+                self.assertEqual(self.observe()[1]['acme/parser']['unreleased'], [])
 
     def test_a_batched_repo_without_a_known_version_says_so_and_goes_on(self):
         self.batched()
