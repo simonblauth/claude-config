@@ -603,39 +603,73 @@ def what_follows(pr, record, sits_on, open_heads, below_gone):
 
 
 WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
-VERSION_FILES = ('Project.toml', 'pyproject.toml')
+
+
+def version_at(*places, parse=tomllib.loads):
+    """A reader for one kind of version file: the first of `places`, each a path of keys, that holds a version.
+
+    It answers None for a file that states no version there, and raises ValueError for one that does not parse.
+    """
+    def read(text):
+        # npm accepts a byte order mark, and neither parser here does.
+        document = parse(text.removeprefix('\ufeff'))
+        for place in places:
+            found = document
+            for key in place:
+                found = found.get(key) if isinstance(found, dict) else None
+            if isinstance(found, str) and found.strip():
+                return found
+        return None
+    return read
+
+
+# Where each file at the repo root states the package's own version. The first file that states one is the repo's.
+VERSION_FILES = {
+    'Project.toml': version_at(['version']),
+    'pyproject.toml': version_at(['project', 'version'], ['tool', 'poetry', 'version']),
+    'Cargo.toml': version_at(['package', 'version'], ['workspace', 'package', 'version']),
+    'package.json': version_at(['version'], parse=json.loads),
+}
+# Stands in for the version of a file that does not parse.
+UNPARSED = object()
 
 
 def unreleased(source, branch):
     """Numbers of the agent's pull requests merged since the repo's version last changed.
 
-    Empty for a repo that states no version. Reads the last 20 commits of the version file: when the version
-    is older than those, the oldest of them stands in for the commit that changed it.
+    None when no file of VERSION_FILES states a version. Reads the last 20 commits of the version file: when the
+    version is older than those, the oldest of them stands in for the commit that changed it.
     """
-    for path in VERSION_FILES:
+    for path, read_version in VERSION_FILES.items():
         history = source.history(path, branch)
         if not history:
             continue
 
         def version(commit):
-            found = re.search(r'^version\s*=\s*["\'](.+?)["\']', source.file(path, commit['sha']) or '', re.M)
-            return found.group(1) if found else None
+            text = source.file(path, commit['sha'])
+            try:
+                return None if text is None else read_version(text)
+            except (ValueError, RecursionError):
+                return UNPARSED
 
         current = version(history[0])
-        if current is None:
-            return []
+        if current in (None, UNPARSED):
+            continue
         changed = history[0]
         for commit in history[1:]:
-            if version(commit) != current:
+            found = version(commit)
+            if found == current:
+                changed = commit
+            elif found is not UNPARSED:
                 break
-            changed = commit
+            # A commit whose file does not parse shows no change of the version. One that states none does.
         # The pull request that brought the change is released with it, and so is all that merged before it did.
         brought = source.pulls_of(changed['sha'])
         since = max([changed['date'], *(pr['merged_at'] for pr in brought if pr['merged_at'])], key=stamp)
         return sorted(pr['number'] for pr in source.merged_pulls(branch)
                       if attributed(pr['body']) and stamp(pr['merged_at']) > stamp(since)
                       and pr['number'] not in {pr['number'] for pr in brought})
-    return []
+    return None
 
 
 def stamp(text):
@@ -715,6 +749,9 @@ def observe_repo(repo, charter, charter_repo, state, config, now):
     # A release takes a wake of its own, decided here: nothing else of the agent's is in flight, so nothing
     # merges between this list and the release. Without it a later wake would pass the repo by.
     waits_for_release = unreleased(source, info['branch']) if charter['releases'] == 'batched' else []
+    # Unknown is not empty: without a version nothing is ever due, and only the owner can change that.
+    no_version = {'no_version': True} if waits_for_release is None else {}
+    waits_for_release = waits_for_release or []
     # The issue a wake asked for the release with holds the next one back for as long as it is open.
     release_issue = state['releases'].get(same(repo))
     if release_issue not in open_issues:
@@ -729,6 +766,7 @@ def observe_repo(repo, charter, charter_repo, state, config, now):
     return {
         'repo': repo, 'charter': charter_repo, 'owner': owner_on(charter, repo), 'requesters': charter['requesters'],
         'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due, 'release_issue': release_issue,
+        **no_version,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
         'quiet': not work, 'pull_requests': prs, 'issues': issues, 'audits': audits,
