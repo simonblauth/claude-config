@@ -6,7 +6,7 @@ A source can be a private repo, and naming it here would publish it. With no fil
 nothing changes.
 
 ```toml
-targets = ["claude", "codex"]   # what install and check cover without --target
+targets = ["claude", "codex"]   # the default for --target
 
 [review]
 default = "subagent"            # copilot, subagent, claude or codex
@@ -49,8 +49,10 @@ ref = "main"                    # optional, defaults to the remote's default bra
 skills = ["some-skill", "another-skill"]
 ```
 
-- `targets` goes above the first table, or TOML reads it as a key of that table.
-  `check --hook` ignores it and checks `claude` unless `--target` names another.
+- `targets` lists the runtimes that `install` and `check` cover without `--target`.
+  When it is not set, that is `claude`. `check --hook` ignores the list and checks
+  `claude` unless `--target` names another. `targets` goes above the first table, or
+  TOML reads it as a key of that table.
 - `review.default` adds a line to both runtimes' global instructions. `issue-to-pr`
   and `review-loop` take it as their reviewer when no `--reviewer` is given.
 - A source is a repo with `rules/` and `skills/<name>/SKILL.md` folders. It

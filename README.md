@@ -15,8 +15,8 @@ uv run --script cc.py check --local-only
 uv run --script cc.py vendor [name ...]
 ```
 
-`--target` accepts `claude`, `codex`, `antigravity`, or `all`. Without it, `install` and
-`check` use `targets` from the [machine config](docs/machine-config.md), or `claude` when that is not set. `vendor` updates the shared sources for all targets.
+`--target` accepts `claude`, `codex`, `antigravity`, or `all`. The
+[machine config](docs/machine-config.md) sets its default. `vendor` updates the shared sources for all targets.
 
 | Content | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
