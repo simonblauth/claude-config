@@ -617,7 +617,7 @@ def version_at(*places, parse=tomllib.loads):
             found = document
             for key in place:
                 found = found.get(key) if isinstance(found, dict) else None
-            if isinstance(found, str) and found:
+            if isinstance(found, str) and found.strip():
                 return found
         return None
     return read

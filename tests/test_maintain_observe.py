@@ -448,6 +448,7 @@ class ObserveTests(Fixture):
              '[package]\nversion.workspace = true\n\n[dependencies.y]\nversion = "9"\n'),
             ('unreadable', 'Cargo.toml', '[package\n'),
             ('empty', 'Project.toml', 'version = ""\n'),
+            ('blank', 'Project.toml', 'version = "  "\n'),
             ('no table where one belongs', 'pyproject.toml', 'project = 1\ntool = 2\n'),
         ):
             with self.subTest(name):
