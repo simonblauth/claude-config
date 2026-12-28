@@ -629,8 +629,8 @@ VERSION_FILES = {
     'Cargo.toml': version_at(['package', 'version'], ['workspace', 'package', 'version']),
     'package.json': version_at(['version'], parse=json.loads),
 }
-# Stands in for the version of a file that does not parse. No reader answers it.
-UNPARSED = ''
+# Stands in for the version of a file that does not parse.
+UNPARSED = object()
 
 
 def unreleased(source, branch):
@@ -659,7 +659,7 @@ def unreleased(source, branch):
             found = version(commit)
             if found == current:
                 changed = commit
-            elif found != UNPARSED:
+            elif found is not UNPARSED:
                 break
             # A commit whose file does not parse shows no change of the version. One that states none does.
         # The pull request that brought the change is released with it, and so is all that merged before it did.

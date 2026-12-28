@@ -408,13 +408,14 @@ class ObserveTests(Fixture):
         self.assertEqual(repos['acme/parser']['unreleased'], [])
         self.assertTrue(repos['acme/parser']['quiet'])
 
-    def released(self, path, text, *older):
+    def released(self, path, text, *others):
         """The entry of a batched repo whose `path` went from 1.1.0 to 1.2.0 before pull request 7 merged."""
         self.batched()
         self.versions('acme/parser', [('c2', '2026-02-01T00:00:00Z', '1.2.0'), ('c1', '2026-01-01T00:00:00Z', '1.1.0')],
                       [(7, LINE, '2026-02-10T00:00:00Z'), (5, LINE, '2026-01-15T00:00:00Z')], path=path, text=text)
-        for other, content in older:
-            self.table[HISTORY.format('acme/parser', other)] = [{'sha': 'b1', 'date': '2026-02-05T00:00:00Z'}]
+        # Taking the version from one of these files instead would release pull request 7.
+        for other, content in others:
+            self.table[HISTORY.format('acme/parser', other)] = [{'sha': 'b1', 'date': '2026-02-20T00:00:00Z'}]
             self.table[f'api repos/acme/parser/contents/{other}?ref=b1 {RAW}'] = content
             self.table['api repos/acme/parser/commits/b1/pulls --jq [.[] | {number, merged_at}]'] = []
         return self.observe()[1]['acme/parser']
