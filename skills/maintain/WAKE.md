@@ -12,7 +12,7 @@ Every `observe` command below is `uv run --script <this skill's directory>/scrip
 
 - `errors`: charters that could not be read. Carry them into the report.
 - `budget`: the caps of step 4.
-- `repos`: one entry per covered repo, longest unserved first. Work them in that order. An entry with `error` or `quiet: true` gets no further call. Its pull requests marked `waiting_on_owner` still go into the report.
+- `repos`: one entry per covered repo, longest unserved first. Work them in that order. An entry with `error` or `quiet: true` gets no further call. Its pull requests marked `waiting_on_owner` and its `no_version` still go into the report.
 
 Each repo entry gives its `repo` by the name SKILL.md defines, which also says which forge file applies. Pass that name unchanged to `observe record`. The entry names its `charter` too: the repo whose `MAINTAINING.md` governs it. Read each named charter once, from that repo's default branch. A charter that covers several repos holds for each of them; an entry that starts with a repo's name holds for that repo only.
 
@@ -65,6 +65,7 @@ Take the repos in the observation's order and each repo's candidates oldest firs
 
 - A release takes a wake of its own. An entry with `release_due: true` had, at the observation, nothing else of yours in flight: no pull request you still act on, no issue to triage or work, no audit due, no release asked for. Its `unreleased` lists your pull requests merged since the repo's version last changed. When the budget has a run for it, file one issue that asks for the release: the version bump that those pull requests call for, and the changelog where the repo keeps one. Label it `ready-for-agent`, run `observe record --release <repo> <number>`, and run the issue as that repo's only candidate of this wake. In your question on its pull request, list the pull requests it releases. What this wake merges elsewhere in a repo is released by a later wake.
 - File none in a repo dispatch refuses, since nothing could run it: name the repo and its `unreleased` list under "Needs you".
+- An entry with `no_version: true` states no version in a file that `observe.py` reads (`VERSION_FILES`), so `release_due` stays `false` there whatever is merged. Name the repo under "Needs you" and say that its merged work is never proposed for release. The rest of its work goes on as in any other repo.
 - A release the budget held back goes under "Left for the next wake".
 - An entry with a `release_issue` has its release asked for, and that issue is still open. The repo takes no further candidate, and you merge nothing else there: a merge verdict on another pull request is recorded `ready` and waits for the release. The issue itself runs like any other: as a candidate while it is `ready`, and through the gate once it has a pull request. When it sits under `claimed` and no open pull request closes it, apply the staleness test of dispatch's stop rule to it and remove `agent:claimed` from a stale one, so the next wake runs it.
 
@@ -78,7 +79,7 @@ Follow dispatch for `improve` (the `improve` entry) or `improve-codebase-archite
 
 Run `observe record --served <repo>...` for every repo that has no `error` and nothing under "Left for the next wake", quiet ones included. Then write the report to the observation's `report` path and print it:
 
-1. **Needs you:** each escalation as a question with its link, the options with their cost, and your recommendation. Each report handed to the owner, each `error`, each repo dispatch refused. Nothing else goes here.
+1. **Needs you:** each escalation as a question with its link, the options with their cost, and your recommendation. Each report handed to the owner, each `error`, each repo dispatch refused, each repo with `no_version: true`. Nothing else goes here.
 2. **Changelog:** per repo, one line per merged pull request: its link and what changed for a user of the repo.
 3. **In progress:** pull requests sent back or waiting on checks, issues that wait on their reporter, stacks that wait on the owner. Per repo, the count of `unsorted` issues: they carry labels but none of the pipeline's, so triage takes one only after someone adds `needs-triage`.
 4. **Filed:** issues from proposals and audits, one line each.

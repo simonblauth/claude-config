@@ -50,6 +50,7 @@ COMPARE = ('api repos/{}/compare/{}...{}?per_page=1 '
            '--jq {{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}}')
 HISTORY = 'api repos/{}/commits?path={}&sha=main&per_page=20 --jq [.[] | {{sha, date: .commit.committer.date}}]'
 PR_FIELDS = 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,closingIssuesReferences'
+VERSION_FILES = ('Project.toml', 'pyproject.toml', 'Cargo.toml', 'package.json')
 LINE = '> *Claude (opus) on behalf of Ada, running issue-to-pr in a dispatched run.*\n\n'
 
 FLEET = '''# Maintaining the fleet
@@ -120,15 +121,19 @@ class Fixture(unittest.TestCase):
         self.table[f'api repos/{name}/commits/main --jq .sha'] = head + '\n'
         self.table[f'pr list -R {name} --state open --limit 1000 --json {PR_FIELDS}'] = list(prs)
         self.table[f'api repos/{name}/issues?state=open&per_page=100 --paginate --slurp'] = [list(issues)]
-        for path in ('Project.toml', 'pyproject.toml'):
+        for path in VERSION_FILES:
             self.table[HISTORY.format(name, path)] = []
 
-    def versions(self, name, history, merged=(), brought=(), path='Project.toml'):
-        """The repo's version file, newest commit first as (sha, date, version), and its merged pull requests."""
+    def versions(self, name, history, merged=(), brought=(), path='Project.toml',
+                 text='name = "x"\nversion = "{}"\n'):
+        """The repo's version file, newest commit first as (sha, date, version), and its merged pull requests.
+
+        `text` is the file with `{}` for the version. A commit without a version gets a file that states none.
+        """
         self.table[HISTORY.format(name, path)] = [{'sha': sha, 'date': date} for sha, date, _ in history]
         for sha, _, version in history:
             self.table[f'api repos/{name}/contents/{path}?ref={sha} {RAW}'] = (
-                f'name = "x"\nversion = "{version}"\n' if version else 'name = "x"\n')
+                text.replace('{}', version) if version else 'name = "x"\n')
         self.table[f'api repos/{name}/commits/{history[0][0]}/pulls --jq [.[] | {{number, merged_at}}]'] = list(brought)
         for sha, _, _ in history[1:]:
             self.table[f'api repos/{name}/commits/{sha}/pulls --jq [.[] | {{number, merged_at}}]'] = list(brought)
@@ -386,7 +391,7 @@ class ObserveTests(Fixture):
     def test_a_repo_with_nothing_merged_since_its_version_changed_is_quiet(self):
         self.batched()
         self.versions('acme/parser', [('c2', '2026-02-01T00:00:00Z', '1.2.0'), ('c1', '2026-01-01T00:00:00Z', '1.1.0')],
-                      [(5, LINE, '2026-01-15T00:00:00Z')], path='pyproject.toml')
+                      [(5, LINE, '2026-01-15T00:00:00Z')], path='pyproject.toml', text='[project]\nversion = "{}"\n')
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['unreleased'], [])
         self.assertTrue(repos['acme/parser']['quiet'])
@@ -402,6 +407,80 @@ class ObserveTests(Fixture):
         _, repos = self.observe()
         self.assertEqual(repos['acme/parser']['unreleased'], [])
         self.assertTrue(repos['acme/parser']['quiet'])
+
+    def released(self, path, text, *older):
+        """The entry of a batched repo whose `path` went from 1.1.0 to 1.2.0 before pull request 7 merged."""
+        self.batched()
+        self.versions('acme/parser', [('c2', '2026-02-01T00:00:00Z', '1.2.0'), ('c1', '2026-01-01T00:00:00Z', '1.1.0')],
+                      [(7, LINE, '2026-02-10T00:00:00Z'), (5, LINE, '2026-01-15T00:00:00Z')], path=path, text=text)
+        for other, content in older:
+            self.table[HISTORY.format('acme/parser', other)] = [{'sha': 'b1', 'date': '2026-02-05T00:00:00Z'}]
+            self.table[f'api repos/acme/parser/contents/{other}?ref=b1 {RAW}'] = content
+        return self.observe()[1]['acme/parser']
+
+    def test_each_version_file_is_read_where_it_states_the_packages_own_version(self):
+        for name, path, text in (
+            ('julia', 'Project.toml', 'name = "x"\nversion = "{}"\n\n[compat]\njulia = "1.10"\n'),
+            ('project', 'pyproject.toml', '[tool.x]\nversion = "9"\n\n[project]\nname = "x"\nversion = "{}"\n'),
+            ('poetry', 'pyproject.toml', '[tool.poetry]\nname = "x"\nversion = "{}"\n'),
+            ('poetry behind a dynamic project', 'pyproject.toml',
+             '[project]\ndynamic = ["version"]\n\n[tool.poetry]\nversion = "{}"\n'),
+            ('package', 'Cargo.toml', '[dependencies.y]\nversion = "9"\n\n[package]\nversion = "{}"\n'),
+            ('workspace', 'Cargo.toml', '[workspace.dependencies.y]\nversion = "9"\n\n[workspace.package]\nversion = "{}"\n'),
+            ('inherited', 'Cargo.toml', '[package]\nversion.workspace = true\n\n[dependencies.y]\nversion = "9"\n\n'
+                                        '[workspace.package]\nversion = "{}"\n'),
+            ('node', 'package.json', '{"config": {"version": "9"}, "version": "{}"}'),
+        ):
+            with self.subTest(name):
+                entry = self.released(path, text)
+                self.assertEqual((entry['unreleased'], entry['release_due']), ([7], True))
+                self.assertNotIn('no_version', entry)
+
+    def test_a_version_file_that_states_no_version_leaves_the_search_to_the_next_one(self):
+        node = '{"version": "{}"}'
+        for name, path, content in (
+            ('dynamic', 'pyproject.toml', '[project]\nname = "x"\ndynamic = ["version"]\n'),
+            ('only a dependency has one', 'Cargo.toml',
+             '[package]\nversion.workspace = true\n\n[dependencies.y]\nversion = "9"\n'),
+            ('unreadable', 'Cargo.toml', '[package\n'),
+            ('no table where one belongs', 'pyproject.toml', 'project = 1\ntool = 2\n'),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.released('package.json', node, (path, content))['unreleased'], [7])
+
+    def test_the_version_files_known_first_win_over_the_later_ones(self):
+        entry = self.released('pyproject.toml', '[project]\nversion = "{}"\n', ('package.json', '{"version": "3.0.0"}'))
+        self.assertEqual(entry['unreleased'], [7])
+
+    def test_a_commit_whose_version_cannot_be_read_is_no_version_change(self):
+        self.batched()
+        self.versions('acme/parser', [('c3', '2026-03-01T00:00:00Z', '1.2.0'), ('c2', '2026-02-15T00:00:00Z', None),
+                                      ('c1', '2026-02-01T00:00:00Z', '1.2.0'), ('c0', '2026-01-01T00:00:00Z', '1.1.0')],
+                      [(7, LINE, '2026-02-10T00:00:00Z')])
+        self.table[f'api repos/acme/parser/contents/Project.toml?ref=c2 {RAW}'] = '<<<<<<< HEAD\nversion = "1.2.0"\n'
+        self.assertEqual(self.observe()[1]['acme/parser']['unreleased'], [7])
+
+    def test_a_batched_repo_without_a_known_version_says_so_and_goes_on(self):
+        self.batched()
+        for name, content in (('no version file', None), ('none states a version', '{"private": true}'),
+                              ('no object', '[]')):
+            with self.subTest(name):
+                self.repo('acme/parser')
+                if content:
+                    self.table[HISTORY.format('acme/parser', 'package.json')] = [{'sha': 'c1', 'date': '2026-01-01T00:00:00Z'}]
+                    self.table[f'api repos/acme/parser/contents/package.json?ref=c1 {RAW}'] = content
+                entry = self.observe()[1]['acme/parser']
+                self.assertIs(entry.get('no_version'), True)
+                self.assertNotIn('error', entry)
+                self.assertEqual((entry['unreleased'], entry['release_due'], entry['quiet']), ([], False, True))
+        self.repo('acme/parser', issues=[issue(20, labels=['ready-for-agent'])])
+        entry = self.observe()[1]['acme/parser']
+        self.assertEqual(([ready['number'] for ready in entry['issues']['ready']], entry['quiet']), ([20], False))
+
+    def test_a_repo_that_releases_per_change_is_not_asked_for_a_version(self):
+        for name in ('acme/parser', 'acme/units'):
+            self.repo(name)
+        self.assertNotIn('no_version', self.observe()[1]['acme/parser'])
 
     def test_charter_without_a_repo_list_covers_its_own_repo(self):
         self.config('charters = ["acme/solo"]')
@@ -880,7 +959,7 @@ class GitLabTests(Fixture):
         self.lab[lab_list(f'{project}/merge_requests?state=opened')] = list(prs)
         self.lab[lab_list(f'{project}/issues?state=opened')] = list(issues)
         self.lab[lab_list(f'{project}/members/all')] = []
-        for path in ('Project.toml', 'pyproject.toml'):
+        for path in VERSION_FILES:
             self.lab[lab(f'{project}/repository/commits?path={path}&ref_name=main&per_page=20')] = []
 
     def notes(self, kind, number, *notes):
@@ -1130,7 +1209,7 @@ class GitLabTests(Fixture):
             self.lab[lab(f'{project}/repository/commits?path=pyproject.toml&ref_name=main&per_page=20')] = [
                 {'id': sha, 'committed_date': date} for sha, date, _ in history]
             for sha, _, version in history:
-                self.lab[lab(f'{project}/repository/files/pyproject.toml/raw?ref={sha}')] = f'version = "{version}"\n'
+                self.lab[lab(f'{project}/repository/files/pyproject.toml/raw?ref={sha}')] = f'[project]\nversion = "{version}"\n'
             self.lab[lab(f'{project}/repository/commits/c2/merge_requests')] = [
                 {'iid': 6, 'merged_at': '2026-02-03T00:00:00.000Z'}, {'iid': 5, 'merged_at': None}]
             self.lab[lab(f'{project}/merge_requests?state=merged&target_branch=main&order_by=merged_at&per_page=100')] = [
