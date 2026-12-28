@@ -13,9 +13,9 @@ The counterparts of this skill's `gh` commands, for a repo whose `origin` is on 
 
 **Issues by label**, open and closed:
 
-    glab api --hostname <host> --paginate 'projects/<id>/issues?labels=source:improve&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, description}'
+    glab api --hostname <host> --paginate 'projects/<id>/issues?labels=source:improve&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, duplicate_of: ._links.closed_as_duplicate_of, moved_to_id, description}'
 
-GitLab keeps no reason for closing an issue. A closed issue labelled `wontfix` was rejected, and any other closed issue was completed.
+GitLab keeps no reason for closing an issue. A closed issue labelled `wontfix` was rejected. One with a `duplicate_of` or a `moved_to_id` is still tracked in the issue that field names: read that one and go by its state. Any other closed issue was completed.
 
 A `--paginate` call can print some pages and then fail, for example on a rate limit. Use its output only when it exits 0, a status that is lost behind a pipe.
 
