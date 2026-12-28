@@ -419,7 +419,8 @@ def parse_charter(text, repo):
             repos.setdefault(same(name), name)
         else:
             unnamed.append(repo_line)
-    repos = repos or {same(repo): repo}
+    if not repos and not unnamed:
+        repos = {same(repo): repo}
     autonomy = section(text, 'Autonomy')
     releases = (field(scope, 'Releases') or 'per change').replace('`', '').strip().lower()
     if releases not in ('per change', 'batched'):

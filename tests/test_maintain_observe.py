@@ -913,6 +913,15 @@ class GitLabTests(Fixture):
         self.assertEqual(error['charter'], 'acme/maintaining')
         self.assertIn('acme/tools/parser', error['error'])
 
+    def test_a_scope_that_lists_only_unusable_names_covers_no_repo(self):
+        self.config('charters = ["acme/maintaining"]')
+        self.repo('acme/maintaining')
+        self.answer('acme/maintaining', '## Scope\nOwner: ada\n- acme/tools/parser\n\n## Autonomy\nmerge\n')
+        result, repos = self.observe()
+        self.assertEqual(repos, {})
+        [error] = result['errors']
+        self.assertIn('acme/tools/parser', error['error'])
+
     def test_an_autonomy_line_may_leave_the_host_of_a_repo_in_scope_out(self):
         self.config('charters = ["acme/maintaining"]')
         self.answer('acme/maintaining', FLEET.replace('- acme/parser', f'- {PARSER}').replace(
