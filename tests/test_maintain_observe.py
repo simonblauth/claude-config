@@ -909,6 +909,28 @@ class GitLabTests(Fixture):
         self.assertEqual(error['charter'], 'acme/maintaining')
         self.assertIn('acme/tools/parser', error['error'])
 
+    def test_an_autonomy_line_may_leave_the_host_of_a_repo_in_scope_out(self):
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', FLEET.replace('- acme/parser', f'- {PARSER}').replace(
+            '- acme/units: shadow', '- acme/tools/parser: shadow'))
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual((repos[PARSER]['autonomy'], repos['acme/units']['autonomy']), ('shadow', 'merge'))
+
+    def test_an_autonomy_line_for_a_repo_outside_the_scope_is_an_error(self):
+        # The charter the config names, and one that a repo brings itself.
+        stray = LAB_FLEET.replace('acme/tools/parser: shadow', 'acme/tools/praser: shadow')
+        own = '## Scope\nOwner: ada\n- acme/tools/parser\n\n## Autonomy\nmerge\n- acme/tools/praser: shadow\n'
+        self.lab_charter('acme/maintaining', stray)
+        [error] = self.observe()[0]['errors']
+        self.assertEqual(error['charter'], 'gitlab.com/acme/maintaining')
+        self.assertIn('acme/tools/praser', error['error'])
+        self.lab_charter('acme/maintaining', LAB_FLEET)
+        self.lab_charter('acme/tools/parser', own)
+        [error] = self.observe()[0]['errors']
+        self.assertEqual(error['charter'], PARSER)
+        self.assertIn('acme/tools/praser', error['error'])
+
     def test_one_path_on_two_forges_is_two_repos(self):
         self.lab_charter('acme/maintaining', LAB_FLEET.replace('acme/tools/parser', 'acme/units'))
         self.lab_repo('acme/units', head='on-gitlab')

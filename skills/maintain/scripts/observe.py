@@ -53,6 +53,7 @@ DEFAULTS = {
 PIPELINE = {'needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix'}
 REPO = r'[\w.-]+(?:/[\w.-]+)+'
 GITHUB = 'github.com'
+NAME_FORMS = 'name the repo as owner/name on GitHub, or as host/group/name on GitLab, such as gitlab.com/group/name'
 
 
 def config_path():
@@ -417,20 +418,32 @@ def parse_charter(text, repo):
             repos.setdefault(same(name), name)
         else:
             unnamed.append(repo_line)
+    repos = repos or {same(repo): repo}
     autonomy = section(text, 'Autonomy')
     releases = (field(scope, 'Releases') or 'per change').replace('`', '').strip().lower()
     if releases not in ('per change', 'batched'):
         raise CharterError(f'Releases is `per change` or `batched`, not {releases!r}')
+    levels, unscoped = {}, []
+    for name, level in re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M):
+        key = same(full_name(name, host) or name)
+        if key not in repos:
+            # The line may leave out a host that Scope spells out.
+            homes = [listed for listed in repos if locate(listed)[1] == same(name)]
+            if len(homes) != 1:
+                unscoped.append(name)
+                continue
+            key = homes[0]
+        levels[key] = level
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
         'owner': login(field(scope, 'Owner') or ''),
         'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
         'releases': releases,
-        'repos': list(repos.values()) or [repo],
-        'unnamed': unnamed,
+        'repos': list(repos.values()),
+        'problems': [f'its Scope lists {entry}, which names no repo: {NAME_FORMS}' for entry in unnamed]
+                    + [f'its Autonomy names {entry}, which its Scope does not list' for entry in unscoped],
         'autonomy': default.group(1) if default else 'shadow',
-        'autonomy_by_repo': {same(full_name(name, host) or name): level for name, level in
-                             re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M)},
+        'autonomy_by_repo': levels,
     }
 
 
@@ -699,9 +712,6 @@ def observe_repo(repo, charter, charter_repo, state, config, now):
     }
 
 
-NAME_FORMS = 'name the repo as owner/name on GitHub, or as host/group/name on GitLab, such as gitlab.com/group/name'
-
-
 def observe(config, state, now):
     charters, covered, errors, unusable = {}, {}, [], set()
     named = {written: full_name(written) for written in config['charters']}
@@ -727,8 +737,7 @@ def observe(config, state, now):
             errors.append({'charter': charter_repo, 'error': str(failure)})
             unusable.add(same(charter_repo))
     for source, charter in charters.values():
-        errors += [{'charter': source, 'error': f'its Scope lists {entry}, which names no repo: {NAME_FORMS}'}
-                   for entry in charter['unnamed']]
+        errors += [{'charter': source, 'error': problem} for problem in charter['problems']]
         for repo in charter['repos']:
             if same(repo) in covered and same(repo) not in charters:
                 errors.append({'charter': source, 'error': f'{repo} is already covered by {covered[same(repo)][2]}'})
@@ -756,6 +765,7 @@ def observe(config, state, now):
                 except CharterError as failure:
                     errors.append({'charter': repo, 'error': str(failure)})
                     continue
+                errors += [{'charter': source, 'error': problem} for problem in charter['problems']]
         if same(repo) not in map(same, charter['repos']):
             # Every observed repo is named by the Scope of the charter that governs it.
             errors.append({'charter': source, 'error': f'its Scope does not list {repo}, so no charter governs {repo}'})
