@@ -23,6 +23,7 @@ from anywhere and leaves the state file alone.
 """
 
 import argparse
+from collections import Counter
 import datetime
 import functools
 import json
@@ -92,7 +93,7 @@ def call(*command, missing_ok=False):
     Every other failure raises, so a rate limit or an outage is never read as an empty answer.
     """
     try:
-        out = subprocess.run(command, capture_output=True, text=True)
+        out = subprocess.run(command, capture_output=True, text=True, errors='replace')
     except FileNotFoundError:
         raise ReadFailed(f'{command[0]} is not installed')
     if out.returncode == 0:
@@ -255,6 +256,8 @@ class GitLab:
     DEVELOPER = 30
     # GitLab records a review's verdict as a system note, without the reviewer's text.
     VERDICT_NOTES = ('approved this merge request', 'requested changes')
+    # The most files `churn` counts itself. Each one costs two reads.
+    OMITTED_DIFFS = 20
 
     def __init__(self, repo):
         self.host, path = locate(repo)
@@ -351,12 +354,19 @@ class GitLab:
         compared = self.read(f'/repository/compare?from={since}&to={head}', missing_ok=True)
         if compared is None:
             return None
-        diffs = compared['diffs']
+        # GitLab leaves the diff of a large file out, and says so as `too_large` or `collapsed` from 18.4 on.
+        omitted = [diff for diff in compared['diffs'] if diff.get('too_large') or diff.get('collapsed')]
         # A hunk's own header starts with `@@` and a binary file's diff with `Binary`, so neither counts.
-        lines = sum(line.startswith(('+', '-')) for diff in diffs for line in diff['diff'].split('\n'))
-        # GitLab gives `too_large` and `collapsed` from 18.4 on.
-        cut = compared['compare_timeout'] or any(diff.get('too_large') or diff.get('collapsed') for diff in diffs)
-        return {'lines': lines, 'cut': 'more changed than GitLab shows in one comparison' if cut else None}
+        lines = sum(line.startswith(('+', '-')) for diff in compared['diffs'] for line in diff['diff'].split('\n'))
+        if compared['compare_timeout'] or len(omitted) > self.OMITTED_DIFFS:
+            return {'lines': lines, 'cut': 'more changed than GitLab shows in one comparison'}
+        return {'lines': lines + sum(self.changed_lines(diff, since, head) for diff in omitted), 'cut': None}
+
+    def changed_lines(self, diff, since, head):
+        """Lines removed from and added to one file, whose diff GitLab left out. A line that only moved counts as neither."""
+        old, new = (Counter((self.file(diff[path], ref) or '').splitlines())
+                    for path, ref in (('old_path', since), ('new_path', head)))
+        return ((old - new) + (new - old)).total()
 
     def history(self, path, branch):
         return [{'sha': commit['id'], 'date': commit['committed_date']} for commit in self.read(

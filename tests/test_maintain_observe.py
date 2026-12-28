@@ -1014,10 +1014,24 @@ class GitLabTests(Fixture):
         audit = self.churn(diffs=[some, diff('@@ -0,0 +1,2 @@\n+a\n+b\n\\ No newline at end of file\n')])
         self.assertEqual((audit['due'], audit['lines'], audit['since']), (True, 4, 'h0'))
 
+    def omitted(self, path, old=None, new=None, **flags):
+        """A changed file whose diff GitLab leaves out, with its text before and after."""
+        for ref, text in (('h0', old), ('h1', new)):
+            if text is not None:
+                self.lab[lab(f'{lab_project("acme/tools/parser")}/repository/files/{path}/raw?ref={ref}')] = text
+        return {'old_path': path, 'new_path': path, 'diff': '', 'too_large': False, 'collapsed': False, **flags}
+
+    def test_a_file_whose_diff_gitlab_leaves_out_is_counted_from_its_two_versions(self):
+        small = self.omitted('uv.lock', 'a\nb\nc\n', 'a\nB\nc\n', collapsed=True)
+        audit = self.churn(diffs=[small])
+        self.assertEqual((audit['due'], audit['lines']), (False, 2))
+        added = self.omitted('new.lock', None, 'a\na\nb\n', too_large=True)
+        audit = self.churn(diffs=[small, added])
+        self.assertEqual((audit['due'], audit['lines']), (True, 5))
+
     def test_a_comparison_gitlab_cuts_short_counts_as_enough_churn(self):
-        omitted = {'diff': '', 'too_large': True, 'collapsed': False}
-        for answer in ({'diffs': [omitted]}, {'diffs': [{**omitted, 'too_large': False, 'collapsed': True}]},
-                       {'diffs': [], 'compare_timeout': True}):
+        many = [self.omitted(f'f{number}', collapsed=True) for number in range(21)]
+        for answer in ({'diffs': many}, {'diffs': [], 'compare_timeout': True}):
             with self.subTest(answer=answer):
                 audit = self.churn(**answer)
                 self.assertTrue(audit['due'])
