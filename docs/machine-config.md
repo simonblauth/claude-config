@@ -60,7 +60,8 @@ skills = ["some-skill", "another-skill"]
   rule's name is its path under `rules/` without `.md`. A source that picks nothing
   or has neither folder is an error, and so is a name the source lacks or a file or skill that two places
   provide. `install` clones or fetches each source into `.cache/`. Source skills
-  install as they are, without this repo's patches.
+  install as they are, without this repo's patches, except that Antigravity's
+  `SKILL.md` frontmatter conversion applies to them too.
 - `[vault] inputs` lists the outside inputs the vault `brief` and `wrap` read on
   this machine. The vault template's `vault-rules.md` names the inputs they know.
 - `[maintain]` configures the scheduled wakes of the `maintain` skill. `charters` is
