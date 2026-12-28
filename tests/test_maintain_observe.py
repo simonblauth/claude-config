@@ -451,9 +451,15 @@ class ObserveTests(Fixture):
             with self.subTest(name):
                 self.assertEqual(self.released('package.json', node, (path, content))['unreleased'], [7])
 
-    def test_the_version_files_known_first_win_over_the_later_ones(self):
-        entry = self.released('pyproject.toml', '[project]\nversion = "{}"\n', ('package.json', '{"version": "3.0.0"}'))
-        self.assertEqual(entry['unreleased'], [7])
+    def test_the_first_known_file_that_states_a_version_wins(self):
+        project, cargo = '[project]\nversion = "{}"\n', '[package]\nversion = "{}"\n'
+        for path, text, later, content in (
+            ('Project.toml', 'version = "{}"\n', 'pyproject.toml', project),
+            ('pyproject.toml', project, 'Cargo.toml', cargo),
+            ('Cargo.toml', cargo, 'package.json', '{"version": "{}"}'),
+        ):
+            with self.subTest(path):
+                self.assertEqual(self.released(path, text, (later, content.replace('{}', '3.0.0')))['unreleased'], [7])
 
     def test_a_commit_whose_version_file_does_not_parse_is_no_version_change(self):
         self.batched()
