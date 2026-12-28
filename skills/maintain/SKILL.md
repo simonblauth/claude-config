@@ -5,7 +5,7 @@ description: >
   its open agent-written pull requests, to see a named body of work through
   to merged, or to write or revise its MAINTAINING.md charter. Runs only on
   /maintain.
-argument-hint: "[--init] [--shadow] [owner/repo] [the work: a tracking issue, issues as #N, or a label]"
+argument-hint: "[--init] [--shadow] [owner/repo | gitlab.com/group/repo] [the work: a tracking issue, issues as #N, or a label]"
 disable-model-invocation: true
 model: {{model:judgment}}
 effort: {{effort:judgment}}
@@ -18,6 +18,8 @@ A **maintainer agent** is an agent session running this skill. It decides on age
 The maintainer agent never authors. It writes no code, pushes no commit, opens no pull request and changes no issue's acceptance criteria. What it wants changed, it asks an implementer for.
 
 With `--init`, read [INIT.md](INIT.md) and follow it instead of the steps below. A scheduled wake reads [WAKE.md](WAKE.md) and follows it instead of them.
+
+Every forge command comes from the file of the forge the repo is on: [GITHUB.md](GITHUB.md) or [GITLAB.md](GITLAB.md). Read it before the first command there. The other files name its entries in bold. A repo is written `owner/repo` on GitHub and `host/group/repo` on GitLab, subgroups included, such as `gitlab.com/acme/tools/parser`. "Pull request" means a GitLab merge request too, and `!N` is one: `#N` on GitLab is always an issue.
 
 ## The grant
 
@@ -37,7 +39,7 @@ The run is in **shadow** when `--shadow` is given or the charter's `Autonomy` is
 ## 2. Take the work
 
 - **The user named a body of work:** read [CHAIN.md](CHAIN.md) and follow it. It calls the gate for each pull request its runs produce.
-- **Otherwise:** list the open pull requests of each repo in `Scope` (`gh pr list -R <repo> --state open --json number,title,isDraft,labels,headRepositoryOwner,author`) and decide each one by step 3, oldest first.
+- **Otherwise:** list the open pull requests of each repo in `Scope` with **Open pull requests** and decide each one by step 3, oldest first.
 
 ## 3. Decide each pull request
 
@@ -52,4 +54,4 @@ End with one report:
 - each escalation as a question: the decision, the options with their cost, and your recommendation
 - in shadow, the verdicts the owner now has to act on
 
-**Done when** every open pull request of step 2 has a row or a reason, and every merge the table claims reads `MERGED` in a `gh pr view` of this turn.
+**Done when** every open pull request of step 2 has a row or a reason, and every merge the table claims reads as merged by **Merge state** in this turn.
