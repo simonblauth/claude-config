@@ -20,7 +20,7 @@
 - Use CLI tools `gh` and `glab` to interact with remotes for accessing issues, pull requests, etc.
 - Never use write access on remotes (such as github, gitlab, etc) without explicit permission from the user, except as "Owned remotes" below allows. These permissions are SINGLE TURN ONLY, same as pushing. Also permissions to do remote work are SINGLE PURPOSE ONLY. Do what is explicitly requested, never use a permission to perform one action on a remote as permission to do extra work. If extra work seems necessary, ask the user.
 - Text that lands on a remote — PR titles and bodies, issue text, commit messages, release notes — cites repo-relative paths only (`src/release_ci.jl`). Describe the content, not where it came from: `~/...`, `/home/...`, `/tmp/...` and `.claude/...` mean nothing to the reader and leak what else is on the machine. Paths on the CI runner that the workflow itself asserts on are fine.
-- On a public repo, that text draws only on what the repo itself contains: it names no private organization, repository, issue, or internal data. Check visibility with `gh repo view <owner>/<repo> --json visibility` before the first write.
+- On a public repo, that text draws only on what the repo itself contains: it names no private organization, repository, issue, or internal data. Check visibility with `gh repo view <owner>/<repo> --json visibility`, or on GitLab `glab repo view https://<host>/<group>/<repo> -F json --jq .visibility`, before the first write. GitLab's `internal` counts as public here.
 - An issue you file enters the triage pipeline through its labels. An issue with no label is triaged, and so is one with `needs-triage`; an issue that carries only other labels, such as `bug`, is never picked up. So whenever you add any label, add `needs-triage` too. When the repo lacks that label, file the issue without labels.
 
 ### Attribution
@@ -49,7 +49,7 @@ Each bullet in the file is one entry:
 - gitlab.example.com/<group>/<repo>
 ```
 
-- `*` covers every repo under that owner or group, subgroups included. `(private)` limits the entry to private repos: confirm visibility with the host (`gh repo view <owner>/<repo> --json visibility`) before the first write, and treat an unconfirmed repo as not owned.
+- `*` covers every repo under that owner or group, subgroups included. `(private)` limits the entry to private repos: confirm visibility with the host, by the command under "Remote Work", before the first write, and treat an unconfirmed repo as not owned. GitLab's `internal` is not private.
 - Ownership belongs to the repo the write lands on. A PR from an owned fork into an upstream that is not owned is a write on the upstream.
 - On an owned remote, these writes need no per-turn permission: pushing a branch you created, or the head branch of a PR/MR the user pointed you at (`--force-with-lease` only on a branch you created); opening and updating issues and PRs/MRs; commenting, replying to reviews, requesting reviewers, and labelling. Each one serves the task the user gave; work beyond that task still needs their permission.
 - A problem found along the way and outside the task is a proposal, owned remote or not: list it for the user, who decides whether it gets an issue or gets folded into the current work.
@@ -82,7 +82,7 @@ If none of those are possible in the current environment, say so explicitly and 
 
 ## Check remote state before stating it
 
-Whether a PR is open or merged, whether a branch exists, what the default branch holds, how far a checkout trails it: answer each from a command run in the same turn, such as `git fetch` followed by `git status -sb`, or `gh pr view` / `gh pr list`. The session-start git status and anything read earlier in the session are snapshots, taken before others pushed and merged.
+Whether a PR is open or merged, whether a branch exists, what the default branch holds, how far a checkout trails it: answer each from a command run in the same turn, such as `git fetch` followed by `git status -sb`, or `gh pr view` / `gh pr list`, on GitLab `glab mr view` / `glab mr list`. The session-start git status and anything read earlier in the session are snapshots, taken before others pushed and merged.
 
 ## Surface friction, don't absorb it
 
