@@ -449,6 +449,7 @@ class ObserveTests(Fixture):
             ('unreadable', 'Cargo.toml', '[package\n'),
             ('empty', 'Project.toml', 'version = ""\n'),
             ('blank', 'Project.toml', 'version = "  "\n'),
+            ('nested too deep to parse', 'Cargo.toml', 'x = ' + '[' * 5000 + ']' * 5000 + '\n'),
             ('no table where one belongs', 'pyproject.toml', 'project = 1\ntool = 2\n'),
         ):
             with self.subTest(name):

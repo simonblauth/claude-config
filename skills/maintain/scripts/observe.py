@@ -649,7 +649,7 @@ def unreleased(source, branch):
             text = source.file(path, commit['sha'])
             try:
                 return None if text is None else read_version(text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 return UNPARSED
 
         current = version(history[0])
