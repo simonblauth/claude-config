@@ -113,7 +113,8 @@ def locate(text, host=GITHUB):
     """The host and path a repo name stands for, or None when it names no repo.
 
     A name starts with its host, or leaves it out and means `host`. GitHub paths are `owner/name`, and a
-    GitHub owner has no dot, so a dotted owner there is a host with its group left out.
+    GitHub owner has no dot, so a dotted owner there is a host with its group left out. A GitLab group can have
+    one, and then its name needs the host in front.
     """
     first, _, rest = text.partition('/')
     if '.' in first and '/' in rest:
