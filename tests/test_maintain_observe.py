@@ -416,6 +416,7 @@ class ObserveTests(Fixture):
         for other, content in older:
             self.table[HISTORY.format('acme/parser', other)] = [{'sha': 'b1', 'date': '2026-02-05T00:00:00Z'}]
             self.table[f'api repos/acme/parser/contents/{other}?ref=b1 {RAW}'] = content
+            self.table['api repos/acme/parser/commits/b1/pulls --jq [.[] | {number, merged_at}]'] = []
         return self.observe()[1]['acme/parser']
 
     def test_each_version_file_is_read_where_it_states_the_packages_own_version(self):
@@ -443,6 +444,7 @@ class ObserveTests(Fixture):
             ('only a dependency has one', 'Cargo.toml',
              '[package]\nversion.workspace = true\n\n[dependencies.y]\nversion = "9"\n'),
             ('unreadable', 'Cargo.toml', '[package\n'),
+            ('empty', 'Project.toml', 'version = ""\n'),
             ('no table where one belongs', 'pyproject.toml', 'project = 1\ntool = 2\n'),
         ):
             with self.subTest(name):

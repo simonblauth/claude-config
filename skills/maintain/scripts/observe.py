@@ -606,7 +606,7 @@ WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
 
 
 def version_at(*places, parse=tomllib.loads):
-    """A reader for one kind of version file: the first of `places`, each a path of keys, that holds a string.
+    """A reader for one kind of version file: the first of `places`, each a path of keys, that holds a version.
 
     It answers None for a file that states no version there, and for one that does not parse.
     """
@@ -619,7 +619,7 @@ def version_at(*places, parse=tomllib.loads):
             found = document
             for key in place:
                 found = found.get(key) if isinstance(found, dict) else None
-            if isinstance(found, str):
+            if isinstance(found, str) and found:
                 return found
         return None
     return read
