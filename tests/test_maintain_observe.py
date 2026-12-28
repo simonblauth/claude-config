@@ -935,6 +935,15 @@ class GitLabTests(Fixture):
                 [error] = errors
                 self.assertIn('gitlab.com', error['error'])
 
+    def test_an_owner_named_only_on_the_other_forge_is_an_error_for_the_charters_own(self):
+        self.config('charters = ["acme/maintaining"]')
+        for owner in ('Owner: gitlab.com/ada-lab\n', ''):
+            with self.subTest(owner=owner):
+                self.answer('acme/maintaining', FLEET.replace('Owner: @ada\n', owner))
+                self.repo('acme/parser')
+                [error] = self.observe()[0]['errors']
+                self.assertIn('no login on github.com', error['error'])
+
     def test_a_scope_entry_without_the_host_it_needs_is_an_error(self):
         self.config('charters = ["acme/maintaining"]')
         self.answer('acme/maintaining', FLEET.replace('- acme/parser', '- acme/tools/parser'))

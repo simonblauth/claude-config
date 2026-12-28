@@ -438,8 +438,8 @@ def parse_charter(text, repo):
             key = homes[0]
         levels[key] = level
     owners = field(scope, 'Owner') or ''
-    ownerless = sorted({locate(listed)[0] for listed in repos.values()} - {host})
-    ownerless = [elsewhere for elsewhere in ownerless if not logins(owners, elsewhere, host)]
+    hosts = sorted({locate(listed)[0] for listed in repos.values()})
+    ownerless = [listed for listed in hosts if not logins(owners, listed, host)]
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
         'host': host,
@@ -449,8 +449,8 @@ def parse_charter(text, repo):
         'repos': list(repos.values()),
         'problems': [f'its Scope lists {entry}, which names no repo: {NAME_FORMS}' for entry in unnamed]
                     + [f'its Autonomy names {entry}, which its Scope does not list' for entry in unscoped]
-                    + [f'its Owner line names no login on {elsewhere}, so nobody counts as the owner there: '
-                       f'add {elsewhere}/<login>' for elsewhere in ownerless],
+                    + [f'its Owner line names no login on {listed}, so nobody counts as the owner there: '
+                       f'add {listed}/<login>' for listed in ownerless],
         'autonomy': default.group(1) if default else 'shadow',
         'autonomy_by_repo': levels,
     }
