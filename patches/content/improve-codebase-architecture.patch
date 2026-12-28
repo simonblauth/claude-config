@@ -1,8 +1,8 @@
 diff --git a/HTML-REPORT.md b/HTML-REPORT.md
-index e39e825..4cfe92e 100644
+index 0ed6424..ccc476a 100644
 --- a/HTML-REPORT.md
 +++ b/HTML-REPORT.md
-@@ -9,33 +9,78 @@ The architectural review is rendered as a single self-contained HTML file in the
+@@ -9,33 +9,77 @@ The architectural review is rendered as a single self-contained HTML file in the
  <html lang="en">
    <head>
      <meta charset="utf-8" />
@@ -12,11 +12,10 @@ index e39e825..4cfe92e 100644
      <script src="https://cdn.tailwindcss.com"></script>
      <script type="module">
        import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
--      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+-      mermaid.initialize({ startOnLoad: true, theme: "neutral" });
 +      mermaid.initialize({
 +        startOnLoad: true,
 +        theme: "dark",
-+        securityLevel: "loose",
 +        themeVariables: {
 +          background: "#0f172a", primaryColor: "#1e293b", primaryBorderColor: "#475569",
 +          primaryTextColor: "#e2e8f0", secondaryColor: "#334155", tertiaryColor: "#1e293b",
@@ -90,7 +89,7 @@ index e39e825..4cfe92e 100644
  
  ## Candidate card
  
-@@ -44,7 +89,7 @@ The diagrams carry the weight. Prose is sparse, plain, and uses the glossary ter
+@@ -44,7 +88,7 @@ The diagrams carry the weight. Prose is sparse, plain, and uses the glossary ter
  Each candidate is one `<article>`:
  
  - **Title**: short, names the deepening (e.g. "Collapse the Order intake pipeline").
@@ -99,7 +98,7 @@ index e39e825..4cfe92e 100644
  - **Files**: monospaced list, `font-mono text-sm`.
  - **Before / After diagram**: the centrepiece. Two columns, side by side. See patterns below.
  - **Problem**: one sentence. What hurts.
-@@ -60,16 +105,16 @@ Pick the pattern that fits the candidate. Mix them. Don't make every diagram loo
+@@ -60,16 +104,16 @@ Pick the pattern that fits the candidate. Mix them. Don't make every diagram loo
  
  ### Mermaid graph (the workhorse for dependencies / call flow)
  
@@ -119,7 +118,7 @@ index e39e825..4cfe92e 100644
        class C,D leak
    </pre>
  </div>
-@@ -77,7 +122,7 @@ Use a Mermaid `flowchart` or `graph` when the point is "X calls Y calls Z, and l
+@@ -77,7 +121,7 @@ Use a Mermaid `flowchart` or `graph` when the point is "X calls Y calls Z, and l
  
  ### Hand-built boxes-and-arrows (when Mermaid's layout fights you)
  
@@ -128,7 +127,7 @@ index e39e825..4cfe92e 100644
  
  ### Cross-section (good for layered shallowness)
  
-@@ -93,10 +138,9 @@ Before: a tree of function calls rendered as nested boxes. After: the same tree
+@@ -93,10 +137,9 @@ Before: a tree of function calls rendered as nested boxes. After: the same tree
  
  ## Style guidance
  
@@ -142,7 +141,7 @@ index e39e825..4cfe92e 100644
  
  ## Top recommendation section
 diff --git a/SKILL.md b/SKILL.md
-index 44cc7d3..920c85d 100644
+index a639f12..e143a8c 100644
 --- a/SKILL.md
 +++ b/SKILL.md
 @@ -24,7 +24,7 @@ This command is _informed_ by the project's domain model and built on a shared d
@@ -154,7 +153,7 @@ index 44cc7d3..920c85d 100644
  
  - Where does understanding one concept require bouncing between many small modules?
  - Where are modules **shallow**, with an interface nearly as complex as the implementation?
-@@ -69,3 +69,12 @@ Side effects happen inline as decisions crystallize; call the Skill tool with "d
+@@ -69,3 +69,12 @@ Side effects happen inline as decisions crystallize:
  - **Sharpening a fuzzy term during the conversation?** Update `GLOSSARY.md` right there.
  - **User rejects the candidate with a load-bearing reason?** Offer an ADR, framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing; skip ephemeral reasons ("not worth it right now") and self-evident ones.
  - **Want to explore alternative interfaces for the deepened module?** Call the Skill tool with "codebase-design" and use its design-it-twice parallel sub-agent pattern.

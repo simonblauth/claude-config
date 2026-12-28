@@ -18,7 +18,6 @@ The architectural review is rendered as a single self-contained HTML file in the
       mermaid.initialize({
         startOnLoad: true,
         theme: "dark",
-        securityLevel: "loose",
         themeVariables: {
           background: "#0f172a", primaryColor: "#1e293b", primaryBorderColor: "#475569",
           primaryTextColor: "#e2e8f0", secondaryColor: "#334155", tertiaryColor: "#1e293b",
