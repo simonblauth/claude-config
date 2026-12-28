@@ -374,6 +374,13 @@ class MachineConfigTests(InstallBase):
         self.main('install', '--target', 'antigravity')
         self.assertEqual(self.installed(), {'antigravity'})
 
+    def test_a_target_argument_overrides_the_configured_targets_for_check(self):
+        self.config.write_text('targets = ["claude", "codex"]\n')
+        self.assertTrue(self.main('check', '--local-only', '--target', 'antigravity')
+                        .startswith('claude-config drift (antigravity)'))
+        report = json.loads(self.main('check', '--local-only', '--hook', '--target', 'codex'))['systemMessage']
+        self.assertTrue(report.startswith('claude-config drift (codex)'))
+
     def test_without_configured_targets_only_claude_installs(self):
         self.main('install')
         self.assertEqual(self.installed(), {'claude'})
