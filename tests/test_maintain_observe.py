@@ -432,6 +432,8 @@ class ObserveTests(Fixture):
             ('inherited', 'Cargo.toml', '[package]\nversion.workspace = true\n\n[dependencies.y]\nversion = "9"\n\n'
                                         '[workspace.package]\nversion = "{}"\n'),
             ('node', 'package.json', '{"config": {"version": "9"}, "version": "{}"}'),
+            ('node with a byte order mark', 'package.json', '\ufeff{"version": "{}"}'),
+            ('project with a byte order mark', 'pyproject.toml', '\ufeff[project]\nversion = "{}"\n'),
         ):
             with self.subTest(name):
                 entry = self.released(path, text)

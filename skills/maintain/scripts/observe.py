@@ -611,7 +611,8 @@ def version_at(*places, parse=tomllib.loads):
     It answers None for a file that states no version there, and raises ValueError for one that does not parse.
     """
     def read(text):
-        document = parse(text)
+        # npm accepts a byte order mark, and neither parser here does.
+        document = parse(text.removeprefix('\ufeff'))
         for place in places:
             found = document
             for key in place:
