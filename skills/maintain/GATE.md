@@ -4,7 +4,7 @@ One pull request in, one verdict out: **merge**, **send back**, or **escalate**.
 
 ## 1. Is it the gate's
 
-Read it fresh: `gh pr view <n> -R <repo> --json title,body,isDraft,labels,files,additions,deletions,baseRefName,headRefOid,headRepositoryOwner,mergeable,statusCheckRollup,closingIssuesReferences,comments`.
+Read it fresh, with **One pull request** of the repo's forge file. That file also says how the forge shows a fork, the checks and whether a pull request merges cleanly.
 
 The gate decides a pull request when all of these hold. Otherwise leave it untouched and name it in the report.
 
@@ -21,7 +21,7 @@ Steps 2 to 6 run in order, and the first one that yields a verdict ends the gate
 | A review ran: the pull request has the review summary note, or the run's report has a `REVIEW` line other than `not run` | send back, asking the implementer to run its review step |
 | Every check on the head commit finished and passed | wait while one runs; send back when one failed |
 | Where the charter says `Releases: batched`: the pull request leaves the repo's version alone, unless its issue asks for the release | send back, asking the implementer to take the version bump out |
-| `mergeable` is `MERGEABLE` | read it again after a minute while it is `UNKNOWN`; send back on `CONFLICTING` |
+| It merges cleanly | read it again after a minute while the forge has no answer yet; send back on a conflict |
 
 ## 3. Escalate on sight
 
@@ -69,7 +69,7 @@ Write the verdict with one line for each of the three. A pull request sent back 
 Every comment starts with your attribution line, with the activity `running maintain`, and leads with the verdict. Write `@name` only to notify the owner on an escalation.
 
 - **Stacked.** A pull request whose base is not the default branch never merges, whatever the verdict. A merge verdict becomes a comment that says it is ready once the pull request below it lands.
-- **Merge.** Read `headRefOid` again; when it moved since step 1, go back to step 1. Then `gh pr merge <n> -R <repo>` with the merge method the repo's recent history uses. Never `--admin`, and never past a branch protection: a refused merge escalates. Confirm `state` is `MERGED`, comment what you checked, and, where the repo has checks on its default branch, wait for them in the background. A red default branch after your merge stops every further merge in that repo and escalates.
+- **Merge.** Read the head commit again; when it moved since step 1, go back to step 1. Then merge exactly as **Merge** says, with the merge method the repo's recent history uses. Never past a branch protection or a rule of the project: a refused merge escalates. Confirm it with **Merge state**, comment what you checked, and, where the repo has checks on its default branch, wait for them in the background. A red default branch after your merge stops every further merge in that repo and escalates.
 - **Send back.** Comment: the verdict, the evidence the implementer can check, one ask, and that the fix arrives as new commits. When this session started the implementer, resume it with `SendMessage` and the same text. Otherwise the report names the pull request as waiting for a re-dispatch.
 - **Escalate.** Comment the question: the decision, the options with their cost, your recommendation, and any disagreement in the record you have seen. Add the label `ready-for-human`. With the user present, ask them with the question tool, several escalations in one round.
 - **Shadow.** A merge verdict becomes a comment that says you would merge and why, plus the label `ready-for-human`. Send-backs and escalations act as above.

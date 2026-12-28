@@ -18,7 +18,7 @@ A report reads the vault and changes nothing in it.
    2. daily notes for days that no journal covers yet
    3. project notes: State, and Log lines in the period
    4. decision notes created or changed in the period
-   5. optional: the user's merged PRs and closed issues in the period, through `gh`
+   5. optional: the user's merged PRs or MRs and closed issues in the period, from each `github` and `gitlab` input this machine lists, within the owner the input names. The vault's `CLAUDE.md` describes them under `## Inputs`.
 4. Write the report:
    - One section per project with activity, `focus: now` first. Each section covers progress, decisions, blockers, and next steps.
    - End with the plan for the next period.

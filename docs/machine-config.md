@@ -63,9 +63,12 @@ skills = ["some-skill", "another-skill"]
   install as they are, without this repo's patches, except that Antigravity's
   `SKILL.md` frontmatter conversion applies to them too.
 - `[vault] inputs` lists the outside inputs the vault `brief` and `wrap` read on
-  this machine. The vault template's `vault-rules.md` names the inputs they know.
+  this machine, and the forges `report` reads. The vault template's `vault-rules.md`
+  names the inputs they know. `github` and `gitlab` read every repo of yours;
+  `github:<owner>` and `gitlab:<group>` read only the repos under that owner or group.
 - `[maintain]` configures the scheduled wakes of the `maintain` skill. `charters` is
-  required. The other keys and their defaults: `workspace` (`~/workspaces/maintain`, the
+  required: each entry is `owner/repo` on GitHub or `host/group/repo` on GitLab, such
+  as `gitlab.com/acme/tools/parser`. The other keys and their defaults: `workspace` (`~/workspaces/maintain`, the
   only directory a wake runs in), `max_runs` (4 implementer runs per wake),
   `max_runs_per_repo` (2), `max_audits` (1), `window` (none: any time),
   `respect_quota` (`true`: a wake starts nothing new once the session's usage status

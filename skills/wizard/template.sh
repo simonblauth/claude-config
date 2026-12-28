@@ -162,10 +162,48 @@ write_env() {
   printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"
 }
 
-# set_secret NAME VALUE sets a GitHub Actions repo secret via gh. Falls back
-# to a warning (and records it) if gh is unavailable or unauthenticated.
+# _forge prints GitLab when the repo's origin is on a GitLab host, else GitHub.
+_forge() {
+  local host
+  host=$(git remote get-url origin 2>/dev/null | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#[:/].*##') || true
+  if [[ "$host" == *gitlab* ]] || { [[ -n "$host" && "$host" != github.com ]] && _glab_ready "$host"; }; then
+    printf 'GitLab'
+  else
+    printf 'GitHub'
+  fi
+}
+
+_glab_ready() { command -v glab >/dev/null 2>&1 && glab auth status --hostname "$1" >/dev/null 2>&1; }
+
+# _glab_variable NAME VALUE FLAGS... creates a GitLab CI/CD variable, or updates
+# the one that exists. The value goes through standard input, where no process
+# list shows it. --raw keeps GitLab from expanding a $ in it. Only a new
+# variable can be hidden, so an update leaves --hidden out. -R names origin:
+# without it, glab takes the remote called upstream when there is one.
+_glab_variable() {
+  local name="$1" value="$2" flag update=() origin; shift 2
+  origin=$(git remote get-url origin 2>/dev/null) || return 1
+  for flag in "$@" --raw; do [[ "$flag" == --hidden ]] || update+=("$flag"); done
+  command -v glab >/dev/null 2>&1 || return 1
+  printf '%s' "$value" | glab variable set "$name" -R "$origin" "$@" --raw >/dev/null 2>&1 ||
+    printf '%s' "$value" | glab variable update "$name" -R "$origin" "${update[@]}" >/dev/null 2>&1
+}
+
+# set_secret NAME VALUE sets a CI secret on the forge of origin: a GitHub Actions
+# repo secret via gh, or a masked GitLab CI/CD variable via glab. Falls back to a
+# warning (and records it) if the CLI is unavailable or refuses the value.
 set_secret() {
-  local name="$1" value="$2"
+  local name="$1" value="$2" forge; forge=$(_forge)
+  if [[ "$forge" == GitLab ]]; then
+    if _glab_variable "$name" "$value" --masked --hidden; then
+      WRITTEN_SECRET+=("$name")
+      printf '  %s✓ set%s GitLab secret %s\n' "$GREEN" "$RESET" "$name"
+      return
+    fi
+    SKIPPED+=("GitLab secret $name (set it manually: Settings > CI/CD > Variables)")
+    warn "skipped GitLab secret $name: glab not ready, or GitLab can't mask the value, which takes 8 characters or more and no spaces"
+    return
+  fi
   if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     if printf '%s' "$value" | gh secret set "$name" >/dev/null 2>&1; then
       WRITTEN_SECRET+=("$name")
@@ -177,17 +215,22 @@ set_secret() {
   warn "skipped GitHub secret $name: gh not ready; set it later"
 }
 
-# set_var NAME VALUE sets a GitHub Actions repo variable (non-secret).
+# set_var NAME VALUE sets a non-secret CI variable on the forge of origin.
 set_var() {
-  local name="$1" value="$2"
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  local name="$1" value="$2" forge; forge=$(_forge)
+  if [[ "$forge" == GitLab ]]; then
+    if _glab_variable "$name" "$value"; then
+      printf '  %s✓ set%s GitLab variable %s\n' "$GREEN" "$RESET" "$name"
+      return
+    fi
+  elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     if gh variable set "$name" --body "$value" >/dev/null 2>&1; then
       printf '  %s✓ set%s GitHub variable %s\n' "$GREEN" "$RESET" "$name"
       return
     fi
   fi
-  SKIPPED+=("GitHub variable $name")
-  warn "skipped GitHub variable $name, gh not ready; set it later"
+  SKIPPED+=("$forge variable $name")
+  warn "skipped $forge variable $name, $([[ "$forge" == GitLab ]] && echo glab || echo gh) not ready; set it later"
 }
 
 # finish clears, then shows a closing summary of everything configured.
@@ -195,7 +238,7 @@ finish() {
   _clear
   printf '\n%s%s  ✓ Setup complete%s\n' "$BOLD" "$GREEN" "$RESET"
   (( ${#WRITTEN_ENV[@]} ))    && note "wrote ${#WRITTEN_ENV[@]} value(s) to $ENV_FILE: ${WRITTEN_ENV[*]}"
-  (( ${#WRITTEN_SECRET[@]} )) && note "set ${#WRITTEN_SECRET[@]} GitHub secret(s): ${WRITTEN_SECRET[*]}"
+  (( ${#WRITTEN_SECRET[@]} )) && note "set ${#WRITTEN_SECRET[@]} $(_forge) secret(s): ${WRITTEN_SECRET[*]}"
   if (( ${#SKIPPED[@]} )); then
     printf '\n'; warn "still to do by hand:"
     for s in "${SKIPPED[@]}"; do note "  - $s"; done

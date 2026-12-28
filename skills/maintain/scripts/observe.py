@@ -15,14 +15,17 @@
                                               open pull request, with its head commit and its base
 
 Reads `[maintain]` in $XDG_CONFIG_HOME/claude-config/config.toml and keeps its own state in
-$XDG_STATE_HOME/claude-config/maintain.json. It reads GitHub through `gh` and writes nothing there.
+$XDG_STATE_HOME/claude-config/maintain.json. It reads GitHub through `gh` and GitLab through `glab`, and
+writes nothing there. A REPO is `owner/name` on GitHub and `host/group/name` on GitLab, subgroups included.
 
 A wake runs only in the maintain workspace, so `observe` refuses any other directory. `--look` observes
 from anywhere and leaves the state file alone.
 """
 
 import argparse
+from collections import Counter
 import datetime
+import functools
 import json
 import os
 from pathlib import Path
@@ -30,6 +33,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from urllib.parse import quote
 
 DEFAULTS = {
     'charters': [],
@@ -47,9 +51,9 @@ DEFAULTS = {
     'audit_backlog': 3,
 }
 PIPELINE = {'needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix'}
-# GitHub's author_association values that mean the author can push to the repo.
-ACCESS = {'OWNER', 'MEMBER', 'COLLABORATOR'}
-REPO = r'[\w.-]+/[\w.-]+'
+REPO = r'[\w.-]+(?:/[\w.-]+)+'
+GITHUB = 'github.com'
+NAME_FORMS = 'name the repo as owner/name on GitHub, or as host/group/name on GitLab, such as gitlab.com/group/name'
 
 
 def config_path():
@@ -81,31 +85,310 @@ def save_state(state):
 
 
 class ReadFailed(Exception):
-    """A `gh` call failed, so what it would have read is unknown, not absent."""
+    """A forge call failed, so what it would have read is unknown, not absent."""
 
 
-def gh(*args, missing_ok=False):
-    """Output of one `gh` call. With `missing_ok`, None when GitHub answers 404: the thing is not there.
+def call(*command, missing_ok=False):
+    """Output of one `gh` or `glab` call. With `missing_ok`, None when the forge answers 404: the thing is not there.
 
     Every other failure raises, so a rate limit or an outage is never read as an empty answer.
     """
-    out = subprocess.run(['gh', *args], capture_output=True, text=True)
+    try:
+        out = subprocess.run(command, capture_output=True, text=True, errors='replace')
+    except FileNotFoundError:
+        raise ReadFailed(f'{command[0]} is not installed')
     if out.returncode == 0:
         return out.stdout
     if missing_ok and 'HTTP 404' in out.stderr:
         return None
-    raise ReadFailed((out.stderr.strip().splitlines() or ['gh failed'])[-1])
+    raise ReadFailed((out.stderr.strip().splitlines() or [f'{command[0]} failed'])[-1].strip())
 
 
-def gh_json(*args, missing_ok=False):
-    out = gh(*args, missing_ok=missing_ok)
+def call_json(*command, missing_ok=False):
+    out = call(*command, missing_ok=missing_ok)
     return None if out is None else json.loads(out)
 
 
-def gh_list(path):
-    """Every entry of a GitHub list, across all its pages."""
-    pages = gh_json('api', f'{path}{"&" if "?" in path else "?"}per_page=100', '--paginate', '--slurp')
-    return [entry for page in pages for entry in page]
+def locate(text, host=GITHUB):
+    """The host and path a repo name stands for, or None when it names no repo.
+
+    A name starts with its host, or leaves it out and means `host`. GitHub paths are `owner/name`, and a
+    GitHub owner has no dot, so a dotted owner there is a host with its group left out. A GitLab group can have
+    one, and then its name needs the host in front.
+    """
+    first, _, rest = text.partition('/')
+    if '.' in first and '/' in rest:
+        host, text = first.lower(), rest
+    parts = text.split('/')
+    if len(parts) < 2 or not all(parts) or re.search(r'\s', text):
+        return None
+    if host == GITHUB and (len(parts) != 2 or '.' in parts[0]):
+        return None
+    return host, text
+
+
+def full_name(text, host=GITHUB):
+    """The one name this script uses for a repo: `owner/name` on GitHub, `host/group/name` elsewhere. None for no repo."""
+    found = locate(text, host)
+    return found and (found[1] if found[0] == GITHUB else '/'.join(found))
+
+
+class GitHub:
+    """What the observation reads from a GitHub repo. `GitLab` answers the same calls in the same shapes."""
+
+    RAW = ('-H', 'Accept: application/vnd.github.raw')
+    # author_association values that mean the author can push to the repo.
+    ACCESS = {'OWNER', 'MEMBER', 'COLLABORATOR'}
+    # GitHub lists at most this many changed files for one comparison, all on its first page.
+    COMPARE_FILE_CAP = 300
+    # Every place a person can write on a pull request: the conversation, a review's verdict and body, and
+    # the comments on lines of the diff.
+    WRITINGS = ('issues/{}/comments', 'pulls/{}/reviews', 'pulls/{}/comments')
+
+    def __init__(self, repo):
+        self.repo = repo
+
+    @staticmethod
+    def ping(host):
+        try:
+            call('gh', 'api', 'user', '--jq', '.login')
+        except ReadFailed as failure:
+            raise ReadFailed(f'gh cannot reach GitHub ({failure}): check `gh auth status`')
+
+    def read(self, path, *flags, **options):
+        return call_json('gh', 'api', f'repos/{self.repo}{path}', *flags, **options)
+
+    def pages(self, path):
+        """Every entry of a list, across all its pages."""
+        pages = self.read(f'{path}{"&" if "?" in path else "?"}per_page=100', '--paginate', '--slurp')
+        return [entry for page in pages for entry in page]
+
+    def pulls(self, state, limit, fields, *flags):
+        return call_json('gh', 'pr', 'list', '-R', self.repo, '--state', state, *flags, '--limit', limit, '--json', fields)
+
+    def file(self, path, ref=None):
+        """A file's text on `ref`, or on the default branch. None when it is not there."""
+        at = f'?ref={ref}' if ref else ''
+        return call('gh', 'api', f'repos/{self.repo}/contents/{path}{at}', *self.RAW, missing_ok=True)
+
+    def info(self):
+        return self.read('', '--jq', '{branch: .default_branch, archived: .archived}', missing_ok=True)
+
+    def head(self, branch):
+        return call('gh', 'api', f'repos/{self.repo}/commits/{branch}', '--jq', '.sha').strip()
+
+    def open_pulls(self):
+        return [{
+            'number': pr['number'], 'title': pr['title'], 'draft': pr['isDraft'], 'body': pr['body'],
+            'labels': [label['name'] for label in pr['labels']], 'base': pr['baseRefName'], 'head': pr['headRefName'],
+            'sha': pr['headRefOid'], 'fork': pr['isCrossRepository'],
+            'closes': [issue['number'] for issue in pr['closingIssuesReferences']],
+        } for pr in self.pulls('open', '1000', 'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,'
+                               'isCrossRepository,closingIssuesReferences')]
+
+    def has_open_pull(self, issue, open_pulls):
+        """Whether an open pull request closes the issue."""
+        return any(issue in pr['closes'] for pr in open_pulls)
+
+    def pull(self, number):
+        pr = call_json('gh', 'pr', 'view', number, '-R', self.repo, '--json', 'headRefOid,baseRefName')
+        return {'sha': pr['headRefOid'], 'base': pr['baseRefName']}
+
+    def merged_pulls(self, branch):
+        """The last 100 pull requests merged into `branch`."""
+        return [{'number': pr['number'], 'body': pr['body'], 'merged_at': pr['mergedAt']}
+                for pr in self.pulls('merged', '100', 'number,body,mergedAt', '--base', branch)]
+
+    def pulls_of(self, sha):
+        """The pull requests that brought a commit."""
+        return self.read(f'/commits/{sha}/pulls', '--jq', '[.[] | {number, merged_at}]')
+
+    @staticmethod
+    def written(entry):
+        """One comment or review. `decides` marks a review whose verdict answers without any text."""
+        # A review by a deleted account has no user.
+        return {'author': (entry['user'] or {}).get('login', ''), 'body': entry['body'] or '',
+                'at': entry.get('created_at') or entry.get('submitted_at') or '',
+                'decides': entry.get('state') in ('APPROVED', 'CHANGES_REQUESTED')}
+
+    def pull_writings(self, number):
+        return [self.written(entry) for path in self.WRITINGS for entry in self.pages('/' + path.format(number))]
+
+    def issue_comments(self, number):
+        return [self.written(entry) for entry in self.pages(f'/issues/{number}/comments')]
+
+    def open_issues(self):
+        return [{
+            'number': issue['number'], 'title': issue['title'], 'author': issue['user']['login'], 'body': issue['body'],
+            'labels': [label['name'] for label in issue['labels']], 'comments': issue['comments'],
+            'assigned': bool(issue['assignees']), 'association': issue['author_association'],
+        } for issue in self.pages('/issues?state=open') if 'pull_request' not in issue]
+
+    def can_push(self, issue):
+        """Whether the issue's author can push to the repo."""
+        return issue['association'] in self.ACCESS
+
+    def has_contributed(self, issue):
+        """Whether the issue's author has merged work in the repo."""
+        return issue['association'] == 'CONTRIBUTOR'
+
+    def churn(self, since, head):
+        """Lines changed between two commits, None when `since` is gone from the repo.
+
+        `cut` says why the line count is only a lower bound, and is None when the count is whole.
+        """
+        # `per_page` sizes the commit list, which this read does not need. The files are all on page one.
+        churn = self.read(f'/compare/{since}...{head}?per_page=1', '--jq',
+                          '{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}',
+                          missing_ok=True)
+        if churn is None:
+            return None
+        capped = churn['files'] >= self.COMPARE_FILE_CAP
+        return {'lines': churn['lines'], 'cut': f'at least {self.COMPARE_FILE_CAP} files changed' if capped else None}
+
+    def history(self, path, branch):
+        """The last 20 commits that changed a file, newest first."""
+        return self.read(f'/commits?path={path}&sha={branch}&per_page=20', '--jq',
+                         '[.[] | {sha, date: .commit.committer.date}]')
+
+
+class GitLab:
+    """What the observation reads from a GitLab project, in the shapes `GitHub` answers in."""
+
+    # The lowest access level that can push: developer.
+    DEVELOPER = 30
+    # GitLab records a review's verdict as a system note, without the reviewer's text.
+    VERDICT_NOTES = ('approved this merge request', 'requested changes')
+    # The most files `churn` counts itself. Each one costs two reads.
+    OMITTED_DIFFS = 20
+
+    def __init__(self, repo):
+        self.host, path = locate(repo)
+        self.project = f'projects/{quote(path, safe="")}'
+
+    @staticmethod
+    def ping(host):
+        try:
+            call('glab', 'api', '--hostname', host, 'user')
+        except ReadFailed as failure:
+            raise ReadFailed(f'glab cannot reach {host} ({failure}): check `glab auth status --hostname {host}`')
+
+    def text(self, path, *flags, **options):
+        return call('glab', 'api', '--hostname', self.host, self.project + path, *flags, **options)
+
+    def read(self, path, **options):
+        out = self.text(path, **options)
+        return None if out is None else json.loads(out)
+
+    def pages(self, path):
+        """Every entry of a list, across all its pages."""
+        # Without ndjson, glab prints one JSON array per page with nothing between them.
+        out = self.text(f'{path}{"&" if "?" in path else "?"}per_page=100', '--paginate', '--output', 'ndjson')
+        return [json.loads(line) for line in out.split('\n') if line.strip()]
+
+    def file(self, path, ref='HEAD'):
+        return self.text(f'/repository/files/{quote(path, safe="")}/raw?ref={ref}', missing_ok=True)
+
+    def info(self):
+        project = self.read('', missing_ok=True)
+        return project and {'branch': project['default_branch'], 'archived': project['archived']}
+
+    def head(self, branch):
+        return self.read(f'/repository/commits/{quote(branch, safe="")}')['id']
+
+    def open_pulls(self):
+        return [{
+            'number': mr['iid'], 'title': mr['title'], 'draft': mr['draft'], 'body': mr['description'],
+            'labels': mr['labels'], 'base': mr['target_branch'], 'head': mr['source_branch'], 'sha': mr['sha'],
+            'fork': mr['source_project_id'] != mr['target_project_id'],
+        } for mr in self.pages('/merge_requests?state=opened')]
+
+    def has_open_pull(self, issue, open_pulls):
+        return any(mr['state'] == 'opened' for mr in self.pages(f'/issues/{issue}/closed_by'))
+
+    def pull(self, number):
+        mr = self.read(f'/merge_requests/{number}')
+        return {'sha': mr['sha'], 'base': mr['target_branch']}
+
+    def merged_pulls(self, branch):
+        return [{'number': mr['iid'], 'body': mr['description'], 'merged_at': mr['merged_at']} for mr in self.read(
+            f'/merge_requests?state=merged&target_branch={quote(branch, safe="")}&order_by=merged_at&per_page=100')]
+
+    def pulls_of(self, sha):
+        return [{'number': mr['iid'], 'merged_at': mr['merged_at']}
+                for mr in self.read(f'/repository/commits/{sha}/merge_requests')]
+
+    def notes(self, path):
+        """What people wrote and decided. Every other system note records a change, such as of a label."""
+        written = []
+        for note in self.pages(f'{path}/notes'):
+            decides = note['system'] and note['body'].startswith(self.VERDICT_NOTES)
+            if decides or not note['system']:
+                written.append({'author': note['author']['username'], 'body': '' if decides else note['body'],
+                                'at': note['created_at'], 'decides': decides})
+        return written
+
+    def pull_writings(self, number):
+        return self.notes(f'/merge_requests/{number}')
+
+    def issue_comments(self, number):
+        return self.notes(f'/issues/{number}')
+
+    def open_issues(self):
+        return [{
+            'number': issue['iid'], 'title': issue['title'], 'author': issue['author']['username'],
+            'body': issue['description'], 'labels': issue['labels'], 'comments': issue['user_notes_count'],
+            'assigned': bool(issue['assignees']),
+        } for issue in self.pages('/issues?state=opened')]
+
+    @functools.cached_property
+    def developers(self):
+        return {member['username'].lower() for member in self.pages('/members/all')
+                if member['access_level'] >= self.DEVELOPER}
+
+    def can_push(self, issue):
+        return issue['author'].lower() in self.developers
+
+    def has_contributed(self, issue):
+        author = quote(issue['author'], safe='')
+        return bool(self.read(f'/merge_requests?state=merged&author_username={author}&per_page=1'))
+
+    def churn(self, since, head):
+        compared = self.read(f'/repository/compare?from={since}&to={head}', missing_ok=True)
+        if compared is None:
+            return None
+        # GitLab leaves the diff of a large file out, and says so as `too_large` or `collapsed` from 18.4 on.
+        omitted = [diff for diff in compared['diffs'] if diff.get('too_large') or diff.get('collapsed')]
+        # A hunk's own header starts with `@@` and a binary file's diff with `Binary`, so neither counts.
+        lines = sum(line.startswith(('+', '-')) for diff in compared['diffs'] for line in diff['diff'].split('\n'))
+        if compared['compare_timeout'] or len(omitted) > self.OMITTED_DIFFS:
+            return {'lines': lines, 'cut': 'more changed than GitLab shows in one comparison'}
+        return {'lines': lines + sum(self.changed_lines(diff, since, head) for diff in omitted), 'cut': None}
+
+    def changed_lines(self, diff, since, head):
+        """Lines removed from and added to one file, whose diff GitLab left out. A line that only moved counts as neither."""
+        old, new = (Counter((self.file(diff[path], ref) or '').splitlines())
+                    for path, ref in (('old_path', since), ('new_path', head)))
+        return ((old - new) + (new - old)).total()
+
+    def history(self, path, branch):
+        return [{'sha': commit['id'], 'date': commit['committed_date']} for commit in self.read(
+            f'/repository/commits?path={quote(path, safe="")}&ref_name={quote(branch, safe="")}&per_page=20')]
+
+
+def forge(repo):
+    """The reads of one repo, given by its full name. Every host but github.com is a GitLab instance."""
+    return (GitHub if locate(repo)[0] == GITHUB else GitLab)(repo)
+
+
+@functools.cache
+def outage(host):
+    """Why a forge cannot be read at all, or None. Without this, a lost login would read as every charter missing."""
+    try:
+        (GitHub if host == GITHUB else GitLab).ping(host)
+    except ReadFailed as failure:
+        return str(failure)
+    return None
 
 
 def section(charter, heading):
@@ -123,58 +406,100 @@ class CharterError(Exception):
 
 
 def parse_charter(text, repo):
-    """The parts of a charter this script acts on. The maintainer agent reads the rest itself."""
+    """The parts of a charter this script acts on. The maintainer agent reads the rest itself.
+
+    A repo or a login it names without a host is on the forge the charter is on.
+    """
+    host = locate(repo)[0]
     scope = section(text, 'Scope')
     # A repo line is a bullet that holds a repo and nothing else, so a bullet about merge order does not count.
-    repos = {}
+    repos, unnamed = {}, []
     for repo_line in re.findall(rf'^\s*[-*]\s*`?({REPO})`?\s*$', scope, re.M):
-        repos.setdefault(same(repo_line), repo_line)
+        name = full_name(repo_line, host)
+        if name:
+            repos.setdefault(same(name), name)
+        else:
+            unnamed.append(repo_line)
+    if not repos and not unnamed:
+        repos = {same(repo): repo}
     autonomy = section(text, 'Autonomy')
     releases = (field(scope, 'Releases') or 'per change').replace('`', '').strip().lower()
     if releases not in ('per change', 'batched'):
         raise CharterError(f'Releases is `per change` or `batched`, not {releases!r}')
+    levels, unscoped = {}, []
+    for name, level in re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M):
+        key = same(full_name(name, host) or name)
+        if key not in repos:
+            # The line may leave out a host that Scope spells out.
+            homes = [listed for listed in repos if locate(listed)[1] == same(name)]
+            if len(homes) != 1:
+                unscoped.append(name)
+                continue
+            key = homes[0]
+        levels[key] = level
+    owners = field(scope, 'Owner') or ''
+    hosts = sorted({locate(listed)[0] for listed in repos.values()})
+    ownerless = [listed for listed in hosts if not logins(owners, listed, host)]
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
-        'owner': login(field(scope, 'Owner') or ''),
+        'host': host,
+        'owner': owners,
         'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
         'releases': releases,
-        'repos': list(repos.values()) or [repo],
+        'repos': list(repos.values()),
+        'problems': [f'its Scope lists {entry}, which names no repo: {NAME_FORMS}' for entry in unnamed]
+                    + [f'its Autonomy names {entry}, which its Scope does not list' for entry in unscoped]
+                    + [f'its Owner line names no login on {listed}, so nobody counts as the owner there: '
+                       f'add {listed}/<login>' for listed in ownerless],
         'autonomy': default.group(1) if default else 'shadow',
-        'autonomy_by_repo': {same(name): level for name, level in
-                             re.findall(rf'^\s*[-*]\s*`?({REPO})`?:\s*`?(merge|shadow)\b', autonomy, re.M)},
+        'autonomy_by_repo': levels,
     }
 
 
 def same(repo):
-    """The key one repo has however its name is cased: GitHub answers for every casing."""
+    """The key one repo has however its name is cased: both forges answer for every casing."""
     return repo.lower()
 
 
-def login(text):
-    """A forge login as a charter may write it: in backticks, with an `@`."""
-    return text.strip().strip('`').lstrip('@')
+def logins(text, host, home):
+    """The logins of a comma-separated charter line that belong to `host`.
+
+    One name can be two people on two forges, so a login without a host counts only on `home`, the charter's forge.
+    A login may stand in backticks and start with an `@`.
+    """
+    found = []
+    for entry in text.split(','):
+        at, _, name = entry.strip().strip('`').lstrip('@').rpartition('/')
+        if name and (at.lower() or home) == host:
+            found.append(name.lstrip('@'))
+    return found
 
 
-RAW = ('-H', 'Accept: application/vnd.github.raw')
+def owner_on(charter, repo):
+    """The owner's login on the repo's forge, empty when the charter names none there."""
+    return ', '.join(logins(charter['owner'], locate(repo)[0], charter['host']))
 
 
 def fetch_charter(repo):
     """The repo's charter, or None when it has none."""
-    return gh('api', f'repos/{repo}/contents/MAINTAINING.md', *RAW, missing_ok=True)
+    down = outage(locate(repo)[0])
+    if down:
+        raise ReadFailed(down)
+    return forge(repo).file('MAINTAINING.md')
 
 
-def is_requester(author, association, charter):
-    # GitHub logins match without regard to case.
-    rule, author = charter['requesters'].strip().lower(), author.lower()
-    if author == charter['owner'].lower():
+def is_requester(issue, charter, repo, source):
+    # Logins match without regard to case.
+    rule, author = charter['requesters'].strip().lower(), issue['author'].lower()
+    if author and author == owner_on(charter, repo).lower():
         return True
     if rule == 'owner':
         return False
     if rule == 'anyone with access':
-        return association in ACCESS
+        return source.can_push(issue)
     if rule == 'contributors':
-        return association in ACCESS | {'CONTRIBUTOR'}
-    return author in {login(name).lower() for name in rule.split(',')}
+        return source.can_push(issue) or source.has_contributed(issue)
+    return author in logins(rule, locate(repo)[0], charter['host'])
 
 
 def attributed(body):
@@ -183,45 +508,25 @@ def attributed(body):
     return first.startswith('> *') and ' on behalf of ' in first
 
 
-# Every place a person can write on a pull request: the conversation, a review's verdict and body, and
-# the comments on lines of the diff. `owner_answered` reads all three.
-WRITINGS = ('issues/{}/comments', 'pulls/{}/reviews', 'pulls/{}/comments')
-
-
-def written_at(entry):
-    return entry.get('created_at') or entry.get('submitted_at') or ''
-
-
-def owner_answered(repo, number, owner):
+def owner_answered(written, owner):
     """Whether the owner wrote on an escalated pull request after the agent's last comment there.
 
     Agents post under the owner's account, so only writing without an attribution line is the owner's
     own. An approval or a request for changes answers without a body.
     """
-    written = [entry for path in WRITINGS for entry in gh_list(f'repos/{repo}/{path.format(number)}')]
-    asked = max((written_at(entry) for entry in written if attributed(entry['body'])), default='')
-
-    def answers(entry):
-        said = (entry['body'] or '').strip() or entry.get('state') in ('APPROVED', 'CHANGES_REQUESTED')
-        return (bool(said) and entry['user']['login'].lower() == owner.lower() and written_at(entry) > asked
-                and not attributed(entry['body']))
-
-    return any(answers(entry) for entry in written)
+    asked = max((entry['at'] for entry in written if attributed(entry['body'])), default='')
+    return any((entry['body'].strip() or entry['decides']) and entry['author'] and entry['author'].lower() == owner.lower()
+               and entry['at'] > asked and not attributed(entry['body']) for entry in written)
 
 
-def reporter_replied(repo, number):
+def reporter_replied(comments):
     """Whether the newest comment on a `needs-info` issue is a person's, not an agent's."""
-    comments = gh_list(f'repos/{repo}/issues/{number}/comments')
-    newest = max(comments, key=written_at)['body'] or '' if comments else ''
+    newest = max(comments, key=lambda entry: entry['at'])['body'] if comments else ''
     return bool(newest.strip()) and not attributed(newest) and not newest.lstrip().startswith('> *This was generated by AI')
 
 
 def days_since(stamp, now):
     return (now - datetime.datetime.fromisoformat(stamp)).days
-
-
-# GitHub lists at most this many changed files for one comparison, all on its first page.
-COMPARE_FILE_CAP = 300
 
 
 def audit_status(repo, kind, head, state, config, now, improve_backlog):
@@ -239,12 +544,9 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
         # Only a baseline so far: the config asks for one full review before churn decides.
         status = {'due': True, 'reason': 'never reviewed', 'scope': 'full'}
     else:
-        churn = {'lines': 0, 'files': 0}
+        churn = {'lines': 0, 'cut': None}
         if last['sha'] != head:
-            # `per_page` sizes the commit list, which this read does not need. The files are all on page one.
-            churn = gh_json('api', f'repos/{repo}/compare/{last["sha"]}...{head}?per_page=1', '--jq',
-                            '{lines: ([.files[] | .additions + .deletions] | add // 0), files: (.files | length)}',
-                            missing_ok=True)
+            churn = forge(repo).churn(last['sha'], head)
         days = days_since(last['date'], now)
         lines = churn and churn['lines']
         status = {'since': last['sha'], 'lines': lines, 'days': days, 'scope': 'changes'}
@@ -253,9 +555,9 @@ def audit_status(repo, kind, head, state, config, now, improve_backlog):
             status.update(due=True, reason='the last audited commit is gone from the repo', scope='full')
         elif days < config[f'{kind}_days']:
             status.update(due=False, reason=f'last audit {days} days ago, under {config[f"{kind}_days"]}')
-        elif churn['files'] >= COMPARE_FILE_CAP:
-            # The line count stops at the cap, so it is a lower bound: this much change is enough.
-            status.update(due=True, reason=f'at least {COMPARE_FILE_CAP} files changed in {days} days')
+        elif churn['cut']:
+            # The line count is a lower bound, and what cuts it short is change enough.
+            status.update(due=True, reason=f'{churn["cut"]} in {days} days')
         elif lines < config[f'{kind}_lines']:
             status.update(due=False, reason=f'{lines} changed lines, below {config[f"{kind}_lines"]}')
         else:
@@ -272,7 +574,7 @@ def what_next(pr, record, default_branch, open_heads):
     """What a wake does with an agent's open pull request, and whether the one below it is gone.
 
     The wake's own record is its memory. Labels and comments alone do not say what the gate decided, and
-    after GitHub moves a pull request off a deleted base branch they do not say it was stacked. The two
+    after the forge moves a pull request off a deleted base branch they do not say it was stacked. The two
     answers are separate facts: the one below can be gone whatever else is true of the pull request.
     """
     record = record or {}
@@ -304,21 +606,19 @@ WAITS = ('parked', 'wait-owner', 'wait-below', 'settled')
 VERSION_FILES = ('Project.toml', 'pyproject.toml')
 
 
-def unreleased(repo, branch):
+def unreleased(source, branch):
     """Numbers of the agent's pull requests merged since the repo's version last changed.
 
     Empty for a repo that states no version. Reads the last 20 commits of the version file: when the version
     is older than those, the oldest of them stands in for the commit that changed it.
     """
     for path in VERSION_FILES:
-        history = gh_json('api', f'repos/{repo}/commits?path={path}&sha={branch}&per_page=20', '--jq',
-                          '[.[] | {sha, date: .commit.committer.date}]')
+        history = source.history(path, branch)
         if not history:
             continue
 
         def version(commit):
-            text = gh('api', f'repos/{repo}/contents/{path}?ref={commit["sha"]}', *RAW, missing_ok=True)
-            found = re.search(r'^version\s*=\s*["\'](.+?)["\']', text or '', re.M)
+            found = re.search(r'^version\s*=\s*["\'](.+?)["\']', source.file(path, commit['sha']) or '', re.M)
             return found.group(1) if found else None
 
         current = version(history[0])
@@ -330,12 +630,10 @@ def unreleased(repo, branch):
                 break
             changed = commit
         # The pull request that brought the change is released with it, and so is all that merged before it did.
-        brought = gh_json('api', f'repos/{repo}/commits/{changed["sha"]}/pulls', '--jq', '[.[] | {number, merged_at}]')
+        brought = source.pulls_of(changed['sha'])
         since = max([changed['date'], *(pr['merged_at'] for pr in brought if pr['merged_at'])], key=stamp)
-        merged = gh_json('pr', 'list', '-R', repo, '--state', 'merged', '--base', branch, '--limit', '100',
-                         '--json', 'number,body,mergedAt')
-        return sorted(pr['number'] for pr in merged
-                      if attributed(pr['body']) and stamp(pr['mergedAt']) > stamp(since)
+        return sorted(pr['number'] for pr in source.merged_pulls(branch)
+                      if attributed(pr['body']) and stamp(pr['merged_at']) > stamp(since)
                       and pr['number'] not in {pr['number'] for pr in brought})
     return []
 
@@ -344,37 +642,36 @@ def stamp(text):
     return datetime.datetime.fromisoformat(text.replace('Z', '+00:00'))
 
 
-def observe_repo(repo, charter, source, state, config, now):
-    info = gh_json('api', f'repos/{repo}', '--jq', '{branch: .default_branch, archived: .archived}', missing_ok=True)
+def observe_repo(repo, charter, charter_repo, state, config, now):
+    source = forge(repo)
+    info = source.info()
     if info is None:
         return {'repo': repo, 'error': 'cannot read the repo'}
     if info['archived']:
         return {'repo': repo, 'error': 'archived'}
-    head = gh('api', f'repos/{repo}/commits/{info["branch"]}', '--jq', '.sha').strip()
+    head = source.head(info['branch'])
 
     prs = []
-    open_prs = gh_json('pr', 'list', '-R', repo, '--state', 'open', '--limit', '1000', '--json',
-                       'number,title,isDraft,labels,baseRefName,headRefName,headRefOid,body,isCrossRepository,'
-                       'closingIssuesReferences')
-    open_heads = {pr['headRefName'] for pr in open_prs if not pr['isCrossRepository']}
+    open_prs = source.open_pulls()
+    open_heads = {pr['head'] for pr in open_prs if not pr['fork']}
     # A record outlives its pull request only until the next observation.
     records = state['verdicts'][same(repo)] = {
         number: record for number, record in state['verdicts'].get(same(repo), {}).items()
         if int(number) in {pr['number'] for pr in open_prs}}
     for pr in open_prs:
-        labels = [label['name'] for label in pr['labels']]
-        agent = attributed(pr['body']) and not pr['isCrossRepository']
+        labels = pr['labels']
+        agent = attributed(pr['body']) and not pr['fork']
         escalated = 'ready-for-human' in labels
         record = records.get(str(pr['number']))
         prs.append({
-            'number': pr['number'], 'title': pr['title'], 'base': pr['baseRefName'], 'head': pr['headRefName'],
-            'sha': pr['headRefOid'],
-            'agent': agent, 'draft': pr['isDraft'], 'hold': 'hold' in labels,
-            'stacked': pr['baseRefName'] != info['branch'], 'escalated': escalated,
+            'number': pr['number'], 'title': pr['title'], 'base': pr['base'], 'head': pr['head'], 'sha': pr['sha'],
+            'agent': agent, 'draft': pr['draft'], 'hold': 'hold' in labels,
+            'stacked': pr['base'] != info['branch'], 'escalated': escalated,
             # The gate leaves a draft or a held pull request alone, so a wake has nothing to do on it.
-            'parked': agent and (pr['isDraft'] or 'hold' in labels),
+            'parked': agent and (pr['draft'] or 'hold' in labels),
             # The question is asked and the owner has not answered: the next wake has nothing to add.
-            'waiting_on_owner': agent and escalated and not owner_answered(repo, pr['number'], charter['owner']),
+            'waiting_on_owner': (agent and escalated
+                                 and not owner_answered(source.pull_writings(pr['number']), owner_on(charter, repo))),
         })
         prs[-1]['next'], prs[-1]['below_gone'] = (
             what_next(prs[-1], record, info['branch'], open_heads) if agent else (None, False))
@@ -382,15 +679,12 @@ def observe_repo(repo, charter, source, state, config, now):
     issues = {'untriaged': [], 'replied': [], 'ready': [], 'claimed': [], 'waiting_on_owner': [],
               'waiting_on_reporter': [], 'unsorted': []}
     improve_backlog, open_issues = 0, set()
-    for issue in gh_list(f'repos/{repo}/issues?state=open'):
-        if 'pull_request' in issue:
-            continue
+    for issue in source.open_issues():
         open_issues.add(issue['number'])
-        labels = {label['name'].lower() for label in issue['labels']}
-        author = issue['user']['login']
+        labels = {label.lower() for label in issue['labels']}
         entry = {
-            'number': issue['number'], 'title': issue['title'], 'author': author,
-            'requester': is_requester(author, issue['author_association'], charter),
+            'number': issue['number'], 'title': issue['title'], 'author': issue['author'],
+            'requester': is_requester(issue, charter, repo, source),
             'agent_filed': attributed(issue['body']),
         }
         if labels & {'source:improve', 'source:architecture'}:
@@ -404,10 +698,10 @@ def observe_repo(repo, charter, source, state, config, now):
             # Labelled, but with none of the pipeline's labels: triage does not pick it up.
             issues['unsorted'].append(entry)
         elif 'needs-info' in labels:
-            replied = bool(issue['comments']) and reporter_replied(repo, issue['number'])
+            replied = bool(issue['comments']) and reporter_replied(source.issue_comments(issue['number']))
             issues['replied' if replied else 'waiting_on_reporter'].append(entry)
         elif 'ready-for-agent' in labels:
-            if issue['assignees']:
+            if issue['assigned']:
                 continue
             issues['ready'].append(entry)
         elif 'ready-for-human' in labels:
@@ -420,7 +714,7 @@ def observe_repo(repo, charter, source, state, config, now):
                 or any(audit['due'] for audit in audits.values()))
     # A release takes a wake of its own, decided here: nothing else of the agent's is in flight, so nothing
     # merges between this list and the release. Without it a later wake would pass the repo by.
-    waits_for_release = unreleased(repo, info['branch']) if charter['releases'] == 'batched' else []
+    waits_for_release = unreleased(source, info['branch']) if charter['releases'] == 'batched' else []
     # The issue a wake asked for the release with holds the next one back for as long as it is open.
     release_issue = state['releases'].get(same(repo))
     if release_issue not in open_issues:
@@ -429,11 +723,11 @@ def observe_repo(repo, charter, source, state, config, now):
     in_flight = any(pr['agent'] and pr['next'] not in ('parked', 'settled') for pr in prs)
     release_due = bool(waits_for_release) and not work and not in_flight and release_issue is None
     # A claimed release issue with no pull request may be a run that died: only a wake that looks can tell.
-    has_pull_request = any(closed['number'] == release_issue for pr in open_prs for closed in pr['closingIssuesReferences'])
-    release_stuck = release_issue in {entry['number'] for entry in issues['claimed']} and not has_pull_request
+    release_stuck = (release_issue in {entry['number'] for entry in issues['claimed']}
+                     and not source.has_open_pull(release_issue, open_prs))
     work = work or release_due or release_stuck
     return {
-        'repo': repo, 'charter': source, 'owner': charter['owner'], 'requesters': charter['requesters'],
+        'repo': repo, 'charter': charter_repo, 'owner': owner_on(charter, repo), 'requesters': charter['requesters'],
         'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due, 'release_issue': release_issue,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
@@ -442,13 +736,15 @@ def observe_repo(repo, charter, source, state, config, now):
 
 
 def observe(config, state, now):
-    try:
-        gh('api', 'user', '--jq', '.login')
-    except ReadFailed as failure:
-        # Without this, a lost login would read as every charter missing.
-        raise SystemExit(f'gh cannot reach GitHub ({failure}): check `gh auth status`')
     charters, covered, errors, unusable = {}, {}, [], set()
-    for charter_repo in config['charters']:
+    named = {written: full_name(written) for written in config['charters']}
+    outages = {outage(locate(name)[0]) for name in named.values() if name}
+    if outages and None not in outages:
+        raise SystemExit('\n'.join(sorted(outages)))
+    for written, charter_repo in named.items():
+        if charter_repo is None:
+            errors.append({'charter': written, 'error': f'names no repo: {NAME_FORMS}'})
+            continue
         try:
             text = fetch_charter(charter_repo)
         except ReadFailed as failure:
@@ -464,6 +760,7 @@ def observe(config, state, now):
             errors.append({'charter': charter_repo, 'error': str(failure)})
             unusable.add(same(charter_repo))
     for source, charter in charters.values():
+        errors += [{'charter': source, 'error': problem} for problem in charter['problems']]
         for repo in charter['repos']:
             if same(repo) in covered and same(repo) not in charters:
                 errors.append({'charter': source, 'error': f'{repo} is already covered by {covered[same(repo)][2]}'})
@@ -491,6 +788,7 @@ def observe(config, state, now):
                 except CharterError as failure:
                     errors.append({'charter': repo, 'error': str(failure)})
                     continue
+                errors += [{'charter': source, 'error': problem} for problem in charter['problems']]
         if same(repo) not in map(same, charter['repos']):
             # Every observed repo is named by the Scope of the charter that governs it.
             errors.append({'charter': source, 'error': f'its Scope does not list {repo}, so no charter governs {repo}'})
@@ -542,11 +840,13 @@ def main(argv=None):
         return 0 if allowed else 1
     if args.command == 'record':
         # A wake looks a record up by the full name, so one stored under a bare name is never found.
-        named = [*(args.served or []), *(group[at] for group, at in (
-            (args.audit, 1), (args.verdict, 0), (args.unstacked, 0), (args.release, 0)) if group)]
-        for repo in named:
-            if not re.fullmatch(r'[^/\s]+/[^/\s]+', repo):
-                parser.error(f'{repo}: name the repo as owner/name, so nothing is recorded')
+        for group, places in ((args.served, range(len(args.served or []))), (args.audit, [1]), (args.verdict, [0]),
+                              (args.unstacked, [0]), (args.release, [0])):
+            for at in places if group else ():
+                name = full_name(group[at])
+                if name is None:
+                    parser.error(f'{group[at]}: {NAME_FORMS}, so nothing is recorded')
+                group[at] = name
         for repo in args.served or []:
             state['served'][same(repo)] = now.isoformat(timespec='seconds')
         if args.audit:
@@ -560,15 +860,15 @@ def main(argv=None):
             parser.error(f'unknown verdict {args.verdict[2]}: one of {", ".join(VERDICTS)}')
         for repo, number, *verdict in filter(None, (args.verdict, args.unstacked)):
             try:
-                pr = gh_json('pr', 'view', number, '-R', repo, '--json', 'headRefOid,baseRefName')
+                pr = forge(repo).pull(number)
             except ReadFailed as failure:
                 raise SystemExit(f'cannot read {repo}#{number}, so nothing is recorded: {failure}')
             entry = state['verdicts'].setdefault(same(repo), {}).setdefault(str(int(number)), {})
             if verdict:
-                entry.update(verdict=verdict[0], sha=pr['headRefOid'], base=pr['baseRefName'])
+                entry.update(verdict=verdict[0], sha=pr['sha'], base=pr['base'])
             else:
                 # Whichever branch the pull request below it had: the remembered base or the current one.
-                entry['unstacked'] = [base for base in (entry.get('base'), pr['baseRefName']) if base]
+                entry['unstacked'] = [base for base in (entry.get('base'), pr['base']) if base]
         save_state(state)
         return 0
     if not config['charters']:

@@ -1,5 +1,5 @@
 diff --git a/SKILL.md b/SKILL.md
-index df5b900..4aae745 100644
+index df5b900..69c174d 100644
 --- a/SKILL.md
 +++ b/SKILL.md
 @@ -38,9 +38,9 @@ If the repo has no working verification command (no tests, broken build), record
@@ -19,7 +19,7 @@ index df5b900..4aae745 100644
  ### Phase 3 — Vet, prioritize, confirm
  
 -**Vet before presenting — subagents over-report.** For every finding that will make the table, open the cited code yourself and confirm it. Expect three failure classes: **by-design behavior** reported as a bug or vulnerability (e.g. honoring `https_proxy` flagged as SSRF — it's the standard proxy convention; or a tradeoff explicitly recorded in an ADR / decision doc from recon — that's settled, not a finding); **mis-attributed evidence** (real finding, wrong file or line); and duplicates across subagents. Downgrade, correct, or reject accordingly, and record rejections in the index's "considered and rejected" section so they aren't re-audited next run.
-+**Vet before presenting — subagents over-report.** For every finding that will make the table, open the cited code yourself and confirm it. Expect four failure classes: **work in flight**, a finding that an open pull request already addresses (read them with `gh pr list --state open --limit 200 --json number,title,body,files`); **by-design behavior** reported as a bug or vulnerability (e.g. honoring `https_proxy` flagged as SSRF — it's the standard proxy convention; or a tradeoff explicitly recorded in an ADR / decision doc from recon — that's settled, not a finding); **mis-attributed evidence** (real finding, wrong file or line); and duplicates across subagents. Downgrade, correct, or reject accordingly. A finding an open PR fixes is rejected as in flight, naming the PR. A finding whose fix builds on an open PR stays, and its plan names the PR in **Depends on** rather than assuming the merge. Record rejections in the index's "considered and rejected" section so they aren't re-audited next run.
++**Vet before presenting — subagents over-report.** For every finding that will make the table, open the cited code yourself and confirm it. Expect four failure classes: **work in flight**, a finding that an open pull request already addresses (read them with `gh pr list --state open --limit 200 --json number,title,body,files`, on GitLab as [references/gitlab.md](references/gitlab.md) says); **by-design behavior** reported as a bug or vulnerability (e.g. honoring `https_proxy` flagged as SSRF — it's the standard proxy convention; or a tradeoff explicitly recorded in an ADR / decision doc from recon — that's settled, not a finding); **mis-attributed evidence** (real finding, wrong file or line); and duplicates across subagents. Downgrade, correct, or reject accordingly. A finding an open PR fixes is rejected as in flight, naming the PR. A finding whose fix builds on an open PR stays, and its plan names the PR in **Depends on** rather than assuming the merge. Record rejections in the index's "considered and rejected" section so they aren't re-audited next run.
  
  Present the vetted findings table to the user, ordered by leverage (impact ÷ effort, weighted by confidence):
  
@@ -47,7 +47,7 @@ index df5b900..4aae745 100644
  
  Finish by writing `plans/README.md` with the recommended execution order, dependencies between plans, and a status column the executor models can update.
  
-@@ -108,15 +108,26 @@ Finish by writing `plans/README.md` with the recommended execution order, depend
+@@ -108,14 +108,25 @@ Finish by writing `plans/README.md` with the recommended execution order, depend
  
  - Bare invocation → full workflow above.
  - `quick` / `deep` (anywhere in the invocation) → effort level for the audit; see the table in Phase 2. Composes with everything: `quick security`, `deep --issues`. Default is `standard`.
@@ -60,11 +60,12 @@ index df5b900..4aae745 100644
 -- `execute <plan>` → dispatch a cheaper executor subagent on one plan (isolated worktree), then review its diff like a tech lead — re-run done criteria, check scope, read the code — and render a verdict. Treat the executor's diff as untrusted until reviewed: verify every hunk traces to a plan step and reject any out-of-scope change, however plausible it looks. Requires a host agent that can spawn subagents in an isolated worktree; if yours can't, say so and hand the plan over for manual execution instead. **Read [references/closing-the-loop.md](references/closing-the-loop.md) before the first dispatch.**
 +- `execute <plan>` → dispatch a cheaper executor subagent on one plan (isolated worktree), then review its diff like a tech lead — re-run done criteria, check scope, read the code — and render a verdict. Treat the executor's diff as untrusted until reviewed: verify every hunk serves the plan's desired behavior and reject any out-of-scope change, however plausible it looks. Requires a host agent that can spawn subagents in an isolated worktree; if yours can't, say so and hand the plan over for manual execution instead. **Read [references/closing-the-loop.md](references/closing-the-loop.md) before the first dispatch.**
  - `reconcile` → process what happened since last session: verify DONE plans, investigate BLOCKED ones, refresh drifted TODOs, retire dead findings. See [references/closing-the-loop.md](references/closing-the-loop.md).
- - `--issues` (modifier on any planning invocation) → also publish each written plan as a GitHub issue via `gh`, URL recorded in the plan and index. Only with the explicit flag. **Before creating any issue, check whether the repo is public (`gh repo view --json visibility`). If it is, warn the user that issues are publicly visible and get explicit confirmation before publishing any plan that describes a security vulnerability, credential location, or other sensitive finding.** See [references/closing-the-loop.md](references/closing-the-loop.md).
- 
+-- `--issues` (modifier on any planning invocation) → also publish each written plan as a GitHub issue via `gh`, URL recorded in the plan and index. Only with the explicit flag. **Before creating any issue, check whether the repo is public (`gh repo view --json visibility`). If it is, warn the user that issues are publicly visible and get explicit confirmation before publishing any plan that describes a security vulnerability, credential location, or other sensitive finding.** See [references/closing-the-loop.md](references/closing-the-loop.md).
++- `--issues` (modifier on any planning invocation) → also publish each written plan as an issue on the forge of `origin`, URL recorded in the plan and index. Only with the explicit flag. **Before creating any issue, check whether the repo is public (`gh repo view --json visibility`, on GitLab as [references/gitlab.md](references/gitlab.md) says). If it is, warn the user that issues are publicly visible and get explicit confirmation before publishing any plan that describes a security vulnerability, credential location, or other sensitive finding.** See [references/closing-the-loop.md](references/closing-the-loop.md).
++
 +## Dispatched run
 +
-+When the `dispatch` skill started this run, no user is present and the issue tracker replaces `plans/`, in Hard Rule 1 too. These rules override the workflow above:
++When the `dispatch` skill started this run, no user is present and the issue tracker replaces `plans/`, in Hard Rule 1 too. These rules override the workflow above. Their `gh` commands are for GitHub: when `origin` is on GitLab, use the counterparts in [references/gitlab.md](references/gitlab.md).
 +
 +- **Scope.** Run the full workflow at the effort level and focus the arguments name. Leave layering violations and abstraction mismatches to `improve-codebase-architecture`, which dispatch runs separately. Audit direction only under `next`.
 +- **Duplicates.** Before selecting, read every issue labelled `source:improve` or `source:architecture`, open and closed: `gh issue list --label source:improve --state all --limit 500 --json number,title,state,stateReason,body`, and the same for `source:architecture`. Skip a finding that an open issue covers. Skip a finding that a closed issue rejected (`stateReason` is `NOT_PLANNED`). Such issues replace the index's "considered and rejected" section. A finding that a completed issue fixed and that has now come back is a regression: file it, and link the old issue.
@@ -72,10 +73,9 @@ index df5b900..4aae745 100644
 +- **Publishing.** Write each plan to a file in the scratch directory the dispatch prompt names, never into the repository. Publish it with `gh issue create --label source:improve --label needs-triage --label area:<category> --body-file <file>`, dependencies first, so that each plan's **Depends on** names real issue numbers. A `bug` plan gets no `area:` label: triage's `bug` already says it. Leave out the **Issue** line and every instruction to update `plans/README.md`: the issue is the plan.
 +- **Sensitive findings.** On a public repo, keep security vulnerabilities and credential locations out of issues and put them in the report.
 +- **Fallback.** The run never waits. A question you would put to the user becomes a finding with LOW confidence and an "investigate" plan.
-+
+ 
  ## Tone of the output
  
- You are advising, not selling. State findings plainly with evidence, flag uncertainty honestly, and prefer "not worth doing" verdicts over padding the list. A short list of high-confidence, high-leverage plans beats a long one.
 diff --git a/references/audit-playbook.md b/references/audit-playbook.md
 index 6c2278c..aceb24a 100644
 --- a/references/audit-playbook.md
@@ -100,7 +100,7 @@ index 6c2278c..aceb24a 100644
  
  - Missing or broken: typecheck script, lint config, formatter, pre-commit hooks, editorconfig.
 diff --git a/references/closing-the-loop.md b/references/closing-the-loop.md
-index f0e524f..0d55463 100644
+index f0e524f..d9e5117 100644
 --- a/references/closing-the-loop.md
 +++ b/references/closing-the-loop.md
 @@ -16,30 +16,31 @@ The founding rule survives unchanged: **the advisor never edits source code.** I
@@ -163,7 +163,7 @@ index f0e524f..0d55463 100644
  
  | Verdict | When | Action |
  |---|---|---|
-@@ -77,7 +78,7 @@ Process what happened since the last session. Read `plans/README.md` and every p
+@@ -77,17 +78,17 @@ Process what happened since the last session. Read `plans/README.md` and every p
  - **DONE** — spot-check that the done criteria still hold on the current HEAD (cheap ones only). Mark verified in the index. Don't delete plan files — they're the record.
  - **BLOCKED** — read the reason. Investigate the underlying obstacle in the codebase. Either rewrite the plan around it (new number if the approach changed fundamentally, in-place refresh otherwise) or mark REJECTED with one line of rationale.
  - **IN PROGRESS** (stale) — flag it to the user; an executor probably died mid-run. Check the worktree if one exists.
@@ -172,8 +172,51 @@ index f0e524f..0d55463 100644
  
  Finish with a short report: what's verified done, what was refreshed, what's rejected, and what's executable right now.
  
+ ---
+ 
+-## `--issues` — publish plans as GitHub issues
++## `--issues` — publish plans as issues
+ 
+-Modifier on any planning invocation (`/improve --issues`, `/improve security --issues`). The flag is the user's authorization to create issues — never create them without it.
++Modifier on any planning invocation (`/improve --issues`, `/improve security --issues`). The flag is the user's authorization to create issues — never create them without it. The commands below are for GitHub. When `origin` is on GitLab, use the counterparts in [gitlab.md](gitlab.md).
+ 
+-1. Preflight: `gh auth status` succeeds and the repo has a GitHub remote. If either fails, write the plan files as normal and say why issues were skipped.
++1. Preflight: `gh auth status` succeeds and the repo has a GitHub or GitLab remote. If either fails, write the plan files as normal and say why issues were skipped.
+ 2. Visibility check: `gh repo view --json visibility`. If the repo is **public**, warn the user that issues are publicly visible and get explicit confirmation before publishing any plan that describes a security vulnerability, credential location, or other sensitive finding.
+ 3. Show the list of titles about to become issues; confirm once if interactive.
+ 4. Per plan: `gh issue create --title "<plan title>" --body-file <plan file>`. Labels: `improve` plus the category — apply only if the labels exist or can be created without erroring; skip labels rather than fail.
+diff --git a/references/gitlab.md b/references/gitlab.md
+new file mode 100644
+index 0000000..5300254
+--- /dev/null
++++ b/references/gitlab.md
+@@ -0,0 +1,24 @@
++# GitLab
++
++The counterparts of this skill's `gh` commands, for a repo whose `origin` is on GitLab. Name the project in every command: left to itself, `glab` takes the remote called `upstream` when the clone has one. `<url>` is `git remote get-url origin`, `<host>` is its host, and `<id>` is its path with the subgroups, without `.git` and with every `/` written `%2F`. Quote every path. An issue is `#N` there and a merge request `!N`, numbered separately.
++
++**Preflight:** `glab auth status --hostname <host>`
++
++**Visibility:** `glab api --hostname <host> 'projects/<id>' --jq .visibility`. Treat `internal` like `public`: every signed-in user of the instance reads it.
++
++**Open merge requests**, then the files of one that may address a finding:
++
++    glab api --hostname <host> --paginate 'projects/<id>/merge_requests?state=opened&per_page=100' --jq '.[] | {iid, title, description}'
++    glab api --hostname <host> --paginate 'projects/<id>/merge_requests/<iid>/diffs?per_page=100' --jq '.[].new_path'
++
++**Issues by label**, open and closed:
++
++    glab api --hostname <host> --paginate 'projects/<id>/issues?labels=source:improve&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, duplicate_of: ._links.closed_as_duplicate_of, moved_to_id, description}'
++
++GitLab keeps no reason for closing an issue. A closed issue labelled `wontfix` was rejected. One with a `duplicate_of` or a `moved_to_id` is still tracked in the issue that field names: read that one and go by its state. Any other closed issue was completed.
++
++A `--paginate` call can print some pages and then fail, for example on a rate limit. Use its output only when it exits 0, a status that is lost behind a pipe.
++
++**Create an issue.** `--label` takes several names separated by commas, and GitLab creates a label the project lacks:
++
++    glab issue create -R <url> --title "<title>" --label <names> --description-file <file> --yes
 diff --git a/references/plan-template.md b/references/plan-template.md
-index f4ff6fc..ea4b752 100644
+index f4ff6fc..d589d06 100644
 --- a/references/plan-template.md
 +++ b/references/plan-template.md
 @@ -1,12 +1,14 @@
@@ -195,7 +238,7 @@ index f4ff6fc..ea4b752 100644
  
  File naming: `plans/NNN-short-slug.md`, numbered in recommended execution order.
  
-@@ -17,24 +19,26 @@ File naming: `plans/NNN-short-slug.md`, numbered in recommended execution order.
+@@ -17,50 +19,71 @@ File naming: `plans/NNN-short-slug.md`, numbered in recommended execution order.
  ```markdown
  # Plan NNN: <Imperative title — what will be true after this plan>
  
@@ -227,12 +270,13 @@ index f4ff6fc..ea4b752 100644
  - **Effort**: S | M | L
  - **Risk**: LOW | MED | HIGH
 -- **Depends on**: plans/NNN-*.md (or "none")
-+- **Depends on**: plans/NNN-*.md, or the issues and open pull requests this plan builds on, as `#N` in this repo or `owner/repo#N` in another (or "none")
++- **Depends on**: plans/NNN-*.md, or the issues and open pull requests this plan builds on, as `#N` in this repo or `owner/repo#N` in another (or "none"). On GitLab, `!N` names a merge request, and a repo is written `host/group/repo`
 +- **Base**: <the branch the change targets — only when it is not the default branch; omit otherwise>
  - **Category**: bug | security | perf | tests | tech-debt | migration | dx | docs | direction
  - **Planned at**: commit `<short SHA>`, <YYYY-MM-DD>
- - **Issue**: <GitHub issue URL — only when published via `--issues`; omit otherwise>
-@@ -42,25 +46,44 @@ File naming: `plans/NNN-short-slug.md`, numbered in recommended execution order.
+-- **Issue**: <GitHub issue URL — only when published via `--issues`; omit otherwise>
++- **Issue**: <issue URL — only when published via `--issues`; omit otherwise>
+ 
  ## Why this matters
  
  2–5 sentences. The problem, its concrete cost, and what improves when this

@@ -150,6 +150,17 @@ inputs = ["calendar", "mail", "teams", "github"]
 - `calendar`: today's meetings.
 - `mail` and `teams`: threads that wait on the user, and the user's own replies.
 - `github`: the user's open PRs and review requests, and today's merged PRs and pushed commits, through `gh`.
+- `gitlab`: the user's open MRs and review requests, and today's merged MRs and pushed commits, through `glab`.
+- `github:<owner>` or `gitlab:<group>`: the same input, read only from repos under that owner or group, subgroups included. List one entry per owner. A bare `github` or `gitlab` reads every repo.
+
+`glab mr list` covers one project. Read across projects with `glab api`, and page each list with `--paginate`:
+
+- open MRs: `merge_requests?scope=created_by_me&state=opened`
+- review requests: `merge_requests?scope=all&reviewer_username=<login>&state=opened`
+- merged MRs: `merge_requests?scope=all&author_username=<login>&state=merged&merged_after=<start of the day, ISO 8601>`
+- pushed commits: `events?action=pushed&after=<yesterday>`, because `after` leaves its own day out. An event names its project only by `project_id`: `projects/<project_id>` gives the path.
+
+An MR's `references.full` holds its repo's path, `<group>/<repo>!<number>`. For `gitlab:<group>`, keep what starts with `<group>/`.
 
 With no file or no list, read no outside input and say so in one line. Name each listed input that is unavailable in one line.
 

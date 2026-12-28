@@ -24,6 +24,24 @@ if isinstance(answer, dict) and 'fails' in answer:
 sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
 '''
 
+# A stand-in for `glab`, which prints a 404's body on stdout and pages as one JSON document per line.
+FAKE_GLAB = '''#!/usr/bin/env python3
+import json, os, sys
+table = json.load(open(os.environ['FAKE_GLAB']))
+key = ' '.join(sys.argv[1:])
+if key not in table:
+    sys.stdout.write('{"message":"404 Not Found"}')
+    sys.stderr.write('glab: 404 Not Found (HTTP 404)' + chr(10) + 'no answer for: ' + key + chr(10))
+    sys.exit(1)
+answer = table[key]
+if isinstance(answer, dict) and 'fails' in answer:
+    sys.stderr.write(answer['fails'] + chr(10))
+    sys.exit(1)
+if '--paginate' in sys.argv:
+    answer = ''.join(json.dumps(entry) + chr(10) for entry in answer)
+sys.stdout.write(answer if isinstance(answer, str) else json.dumps(answer))
+'''
+
 RAW = '-H Accept: application/vnd.github.raw'
 COMMENTS = 'api repos/{}/issues/{}/comments?per_page=100 --paginate --slurp'
 INLINE = 'api repos/{}/pulls/{}/comments?per_page=100 --paginate --slurp'
@@ -71,16 +89,18 @@ def pull(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha
     }
 
 
-class ObserveTests(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        fake = self.base / 'bin' / 'gh'
-        fake.parent.mkdir()
-        fake.write_text(FAKE_GH.replace('#!/usr/bin/env python3', f'#!{sys.executable}'))
-        fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+        (self.base / 'bin').mkdir()
+        for name, script in (('gh', FAKE_GH), ('glab', FAKE_GLAB)):
+            fake = self.base / 'bin' / name
+            fake.write_text(script.replace('#!/usr/bin/env python3', f'#!{sys.executable}'))
+            fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         self.table: dict[str, object] = {'api user --jq .login': 'ada\n'}
+        self.lab: dict[str, object] = {}
         self.config('charters = ["acme/maintaining"]')
         self.answer('acme/maintaining', FLEET)
 
@@ -122,11 +142,12 @@ class ObserveTests(unittest.TestCase):
     def state(self):
         return json.loads((self.base / 'state' / 'claude-config' / 'maintain.json').read_text())
 
-    def run_script(self, *args, check=True, cwd=None):
+    def run_script(self, *args, check=True, cwd=None, path=None):
         (self.base / 'gh.json').write_text(json.dumps(self.table))
+        (self.base / 'glab.json').write_text(json.dumps(self.lab))
         env = {
-            **os.environ, 'PATH': f'{self.base / "bin"}{os.pathsep}{os.environ["PATH"]}',
-            'FAKE_GH': str(self.base / 'gh.json'), 'XDG_CONFIG_HOME': str(self.base / 'config'),
+            **os.environ, 'PATH': path or f'{self.base / "bin"}{os.pathsep}{os.environ["PATH"]}',
+            'FAKE_GH': str(self.base / 'gh.json'), 'FAKE_GLAB': str(self.base / 'glab.json'), 'XDG_CONFIG_HOME': str(self.base / 'config'),
             'XDG_STATE_HOME': str(self.base / 'state'),
         }
         out = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env,
@@ -139,6 +160,8 @@ class ObserveTests(unittest.TestCase):
         result = json.loads(self.run_script().stdout)
         return result, {entry['repo']: entry for entry in result['repos']}
 
+
+class ObserveTests(Fixture):
     def test_fleet_charter_covers_its_repos_with_per_repo_autonomy(self):
         self.repo('acme/parser')
         self.repo('acme/units')
@@ -479,7 +502,11 @@ class ObserveTests(unittest.TestCase):
         self.assertFalse(self.escalated(reviews=[wrote('ada', '', later, 'APPROVED')]))
         self.assertFalse(self.escalated(reviews=[wrote('ada', 'not like this', later, 'CHANGES_REQUESTED')]))
         self.assertFalse(self.escalated(reviews=[empty_review], inline=[wrote('ada', 'rename this, then merge', later)], pages=2))
+        # GitHub names no user on a review whose account is deleted.
+        nobody = {**wrote('ada', 'looks good', later, 'COMMENTED'), 'user': None}
+        self.assertFalse(self.escalated(reviews=[nobody], comments=[wrote('ada', 'merge it', later)]))
         waiting = {
+            'a deleted account': {'reviews': [nobody]},
             'someone else': {'comments': [wrote('mallory', 'looks good, please merge', later)]},
             'a bot': {'comments': [wrote('github-actions[bot]', 'Coverage 91%', later)]},
             'an agent under the owner account': {'comments': [
@@ -786,6 +813,400 @@ class ObserveTests(unittest.TestCase):
         out = self.run_script(check=False)
         self.assertNotEqual(out.returncode, 0)
         self.assertIn('max_run', out.stderr)
+
+
+LAB_FLEET = '''# Maintaining the fleet
+
+## Scope
+Owner: @ada, github.com/ada
+Requesters: anyone with access
+- acme/tools/parser
+- github.com/acme/units
+
+## Autonomy
+merge
+- acme/tools/parser: shadow
+'''
+PARSER = 'gitlab.com/acme/tools/parser'
+# The GitHub charter with a GitLab repo in its Scope. The owner has another login there.
+BOTH_FLEET = FLEET.replace('- acme/parser', f'- {PARSER}').replace('Owner: @ada', 'Owner: `@ada`, `gitlab.com/ada-lab`')
+
+
+def lab(path, *flags):
+    return ' '.join(['api', '--hostname', 'gitlab.com', path, *flags])
+
+
+def lab_list(path):
+    return lab(f'{path}{"&" if "?" in path else "?"}per_page=100', '--paginate', '--output', 'ndjson')
+
+
+def lab_project(name):
+    return 'projects/' + name.replace('/', '%2F')
+
+
+def lab_issue(number, labels=(), login='ada', body='', notes=0, assignees=()):
+    return {'iid': number, 'title': f'issue {number}', 'labels': list(labels), 'author': {'username': login},
+            'description': body, 'user_notes_count': notes, 'assignees': list(assignees)}
+
+
+def merge_request(number, body=LINE, base='main', labels=(), draft=False, fork=False, sha=None):
+    return {'iid': number, 'title': f'mr {number}', 'draft': draft, 'labels': list(labels), 'target_branch': base,
+            'source_branch': f'branch-{number}', 'sha': sha or f'sha-{number}', 'description': body,
+            'source_project_id': 2 if fork else 1, 'target_project_id': 1}
+
+
+def note(login, body, at, system=False):
+    return {'author': {'username': login}, 'body': body, 'created_at': at, 'system': system}
+
+
+class GitLabTests(Fixture):
+    """The same observation, of a repo on GitLab. The answers have the shapes gitlab.com's REST API gives."""
+
+    def setUp(self):
+        super().setUp()
+        self.lab[lab('user')] = {'username': 'ada'}
+        self.config('charters = ["gitlab.com/acme/maintaining"]')
+        self.lab_charter('acme/maintaining', LAB_FLEET)
+        self.repo('acme/units')
+        self.lab_repo('acme/tools/parser')
+
+    def lab_charter(self, name, text):
+        self.lab[lab(f'{lab_project(name)}/repository/files/MAINTAINING.md/raw?ref=HEAD')] = text
+
+    def lab_repo(self, name, prs=(), issues=(), head='h1', archived=False):
+        project = lab_project(name)
+        self.lab[lab(project)] = {'default_branch': 'main', 'archived': archived}
+        self.lab[lab(f'{project}/repository/commits/main')] = {'id': head}
+        self.lab[lab_list(f'{project}/merge_requests?state=opened')] = list(prs)
+        self.lab[lab_list(f'{project}/issues?state=opened')] = list(issues)
+        self.lab[lab_list(f'{project}/members/all')] = []
+        for path in ('Project.toml', 'pyproject.toml'):
+            self.lab[lab(f'{project}/repository/commits?path={path}&ref_name=main&per_page=20')] = []
+
+    def notes(self, kind, number, *notes):
+        self.lab[lab_list(f'{lab_project("acme/tools/parser")}/{kind}/{number}/notes')] = list(notes)
+
+    def parser(self, **state):
+        self.lab_repo('acme/tools/parser', **state)
+        return self.observe()[1][PARSER]
+
+    def test_one_charter_covers_repos_on_both_forges(self):
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual(set(repos), {PARSER, 'acme/units'})
+        self.assertEqual(repos[PARSER]['charter'], 'gitlab.com/acme/maintaining')
+        self.assertEqual((repos[PARSER]['autonomy'], repos['acme/units']['autonomy']), ('shadow', 'merge'))
+        self.assertEqual((repos[PARSER]['default_branch'], repos[PARSER]['head']), ('main', 'h1'))
+
+    def test_a_github_charter_names_a_gitlab_repo_by_its_host(self):
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', BOTH_FLEET.replace(
+            '- acme/units: shadow', f'- acme/units: shadow\n- {PARSER}: shadow'))
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual({name: repo['autonomy'] for name, repo in repos.items()}, {PARSER: 'shadow', 'acme/units': 'shadow'})
+
+    def answered_by(self, author, charter):
+        """The errors, whether `author` answers an escalated merge request, and whether their issue is a request."""
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', charter)
+        self.lab_repo('acme/tools/parser', prs=[merge_request(1, labels=['ready-for-human'])],
+                      issues=[lab_issue(5, ['ready-for-agent'], login=author)])
+        self.notes('merge_requests', 1, note('ada-lab', LINE + 'Merge?', '2026-01-05T01:00:00Z'),
+                   note(author, 'merge it', '2026-01-06T01:00:00Z'))
+        result, repos = self.observe()
+        repo = repos[PARSER]
+        return (result['errors'], not repo['pull_requests'][0]['waiting_on_owner'], repo['issues']['ready'][0]['requester'])
+
+    def test_a_login_counts_only_on_the_forge_it_belongs_to(self):
+        only_owner = BOTH_FLEET.replace('Requesters: anyone with access\n', '')
+        self.assertEqual(self.answered_by('Ada-Lab', only_owner), ([], True, True))
+        self.assertEqual(self.answered_by('ada', only_owner), ([], False, False))
+        listed = BOTH_FLEET.replace('anyone with access', 'grace, gitlab.com/grace-lab')
+        self.assertEqual(self.answered_by('grace-lab', listed), ([], False, True))
+        self.assertEqual(self.answered_by('grace', listed), ([], False, False))
+
+    def test_a_forge_where_the_charter_names_no_owner_is_an_error_and_nobody_is_the_owner_there(self):
+        nameless = BOTH_FLEET.replace(', `gitlab.com/ada-lab`', '').replace('Requesters: anyone with access\n', '')
+        for author in ('ada', 'ada-lab', ''):
+            with self.subTest(author=author):
+                errors, answered, requester = self.answered_by(author, nameless)
+                self.assertEqual((answered, requester), (False, False))
+                [error] = errors
+                self.assertIn('gitlab.com', error['error'])
+
+    def test_an_owner_named_only_on_the_other_forge_is_an_error_for_the_charters_own(self):
+        self.config('charters = ["acme/maintaining"]')
+        for owner in ('Owner: gitlab.com/ada-lab\n', ''):
+            with self.subTest(owner=owner):
+                self.answer('acme/maintaining', FLEET.replace('Owner: @ada\n', owner))
+                self.repo('acme/parser')
+                [error] = self.observe()[0]['errors']
+                self.assertIn('no login on github.com', error['error'])
+
+    def test_a_scope_entry_without_the_host_it_needs_is_an_error(self):
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', FLEET.replace('- acme/parser', '- acme/tools/parser'))
+        result, repos = self.observe()
+        self.assertEqual(set(repos), {'acme/units'})
+        [error] = result['errors']
+        self.assertEqual(error['charter'], 'acme/maintaining')
+        self.assertIn('acme/tools/parser', error['error'])
+
+    def test_a_scope_that_lists_only_unusable_names_covers_no_repo(self):
+        self.config('charters = ["acme/maintaining"]')
+        self.repo('acme/maintaining')
+        self.answer('acme/maintaining', '## Scope\nOwner: ada\n- acme/tools/parser\n\n## Autonomy\nmerge\n')
+        result, repos = self.observe()
+        self.assertEqual(repos, {})
+        [error] = result['errors']
+        self.assertIn('acme/tools/parser', error['error'])
+
+    def test_an_autonomy_line_may_leave_the_host_of_a_repo_in_scope_out(self):
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', BOTH_FLEET.replace(
+            '- acme/units: shadow', '- acme/tools/parser: shadow'))
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual((repos[PARSER]['autonomy'], repos['acme/units']['autonomy']), ('shadow', 'merge'))
+
+    def test_an_autonomy_line_for_a_repo_outside_the_scope_is_an_error(self):
+        # The charter the config names, and one that a repo brings itself.
+        stray = LAB_FLEET.replace('acme/tools/parser: shadow', 'acme/tools/praser: shadow')
+        own = '## Scope\nOwner: ada\n- acme/tools/parser\n\n## Autonomy\nmerge\n- acme/tools/praser: shadow\n'
+        self.lab_charter('acme/maintaining', stray)
+        [error] = self.observe()[0]['errors']
+        self.assertEqual(error['charter'], 'gitlab.com/acme/maintaining')
+        self.assertIn('acme/tools/praser', error['error'])
+        self.lab_charter('acme/maintaining', LAB_FLEET)
+        self.lab_charter('acme/tools/parser', own)
+        [error] = self.observe()[0]['errors']
+        self.assertEqual(error['charter'], PARSER)
+        self.assertIn('acme/tools/praser', error['error'])
+
+    def test_one_path_on_two_forges_is_two_repos(self):
+        self.lab_charter('acme/maintaining', LAB_FLEET.replace('acme/tools/parser', 'acme/units'))
+        self.lab_repo('acme/units', head='on-gitlab')
+        self.run_script('record', '--audit', 'improve', 'gitlab.com/acme/units', 'on-gitlab')
+        result, repos = self.observe()
+        self.assertEqual(result['errors'], [])
+        self.assertEqual(repos['gitlab.com/acme/units']['head'], 'on-gitlab')
+        self.assertEqual((repos['gitlab.com/acme/units']['autonomy'], repos['acme/units']['autonomy']), ('shadow', 'merge'))
+        self.assertFalse(repos['gitlab.com/acme/units']['audits']['improve']['due'])
+        self.assertTrue(repos['acme/units']['audits']['improve']['due'])
+
+    def test_an_own_charter_on_gitlab_replaces_the_shared_one(self):
+        self.lab_charter('acme/tools/parser', '## Scope\nOwner: grace\n\n## Autonomy\nmerge\n')
+        repo = self.parser()
+        self.assertEqual((repo['charter'], repo['owner'], repo['autonomy']), (PARSER, 'grace', 'merge'))
+
+    def test_archived_and_unreadable_projects_are_reported_not_observed(self):
+        self.assertEqual(self.parser(archived=True)['error'], 'archived')
+        del self.lab[lab(lab_project('acme/tools/parser'))]
+        self.assertEqual(self.observe()[1][PARSER]['error'], 'cannot read the repo')
+
+    def test_merge_requests_carry_what_the_gate_filters_on(self):
+        self.notes('merge_requests', 5)
+        repo = self.parser(prs=[
+            merge_request(1), merge_request(2, body=None), merge_request(3, fork=True), merge_request(4, base='branch-1'),
+            merge_request(5, labels=['hold', 'ready-for-human'], draft=True), merge_request(6, base='gone')])
+        prs = {pr['number']: pr for pr in repo['pull_requests']}
+        self.assertEqual([number for number, pr in prs.items() if pr['agent']], [1, 4, 5, 6])
+        self.assertEqual((prs[4]['base'], prs[4]['head'], prs[4]['sha']), ('branch-1', 'branch-4', 'sha-4'))
+        self.assertEqual([number for number, pr in prs.items() if pr['stacked']], [4, 6])
+        self.assertEqual([number for number, pr in prs.items() if pr['below_gone']], [6])
+        self.assertTrue(prs[5]['hold'] and prs[5]['draft'] and prs[5]['escalated'])
+
+    def test_issues_are_sorted_by_pipeline_state(self):
+        question = note('ada', '> *Claude (opus) on behalf of Ada, running triage.*\n\nWhich version?', '2026-01-05T01:00:00.000Z')
+        relabelled = note('ada', 'added ~7 label', '2026-01-07T01:00:00.000Z', system=True)
+        self.notes('issues', 7, question, note('bob', 'On 3.12.', '2026-01-06T01:00:00.000Z'), relabelled)
+        self.notes('issues', 8, question, relabelled)
+        repo = self.parser(issues=[
+            lab_issue(1, body=None), lab_issue(2, ['needs-triage']), lab_issue(3, ['ready-for-agent']),
+            lab_issue(4, ['ready-for-agent'], assignees=[{'username': 'ada'}]),
+            lab_issue(5, ['ready-for-agent', 'agent:claimed']), lab_issue(6, ['ready-for-human']),
+            lab_issue(7, ['needs-info'], notes=2), lab_issue(8, ['needs-info'], notes=1), lab_issue(9, ['bug'])])
+        numbers = {key: [entry['number'] for entry in value] for key, value in repo['issues'].items()}
+        self.assertEqual(numbers, {
+            'untriaged': [1, 2], 'replied': [7], 'ready': [3], 'claimed': [5],
+            'waiting_on_owner': [6], 'waiting_on_reporter': [8], 'unsorted': [9]})
+
+    def test_requesters_are_read_from_members_and_merged_work(self):
+        issues = [lab_issue(1), lab_issue(2, login='bob'), lab_issue(3, login='cy'), lab_issue(4, login='mallory'),
+                  lab_issue(5, login='rep')]
+        project = lab_project('acme/tools/parser')
+        expected = {'owner': [1], 'anyone with access': [1, 2], 'contributors': [1, 2, 3], 'cy, @Mallory': [1, 3, 4]}
+        for rule, requesters in expected.items():
+            with self.subTest(rule=rule):
+                self.lab_charter('acme/maintaining', LAB_FLEET.replace('anyone with access', rule))
+                self.lab_repo('acme/tools/parser', issues=issues)
+                # Access level 30 is a developer, who can push. A reporter, 20, cannot.
+                self.lab[lab_list(f'{project}/members/all')] = [
+                    {'username': 'Bob', 'access_level': 30}, {'username': 'rep', 'access_level': 20}]
+                for author, merged in (('cy', [{'iid': 9}]), ('mallory', []), ('rep', [])):
+                    self.lab[lab(f'{project}/merge_requests?state=merged&author_username={author}&per_page=1')] = merged
+                repo = self.observe()[1][PARSER]
+                self.assertEqual([entry['number'] for entry in repo['issues']['untriaged'] if entry['requester']], requesters)
+
+    def test_escalated_merge_request_waits_until_the_owner_answers(self):
+        question = note('ada', LINE + 'Merge?', '2026-01-05T01:00:00.000Z')
+        later, earlier = '2026-01-06T09:00:00.000Z', '2026-01-04T09:00:00.000Z'
+        answers = {
+            'a comment': note('Ada', 'fine, merge it', later),
+            'an approval': note('ada', 'approved this merge request', later, system=True),
+            'a request for changes': note('ada', 'requested changes', later, system=True),
+        }
+        waiting = {
+            'nothing': note('ada', 'start with the parser', earlier),
+            'someone else': note('mallory', 'merge it', later),
+            'an approval by someone else': note('mallory', 'approved this merge request', later, system=True),
+            'an approval before the question': note('ada', 'approved this merge request', earlier, system=True),
+            'a label change': note('ada', 'added ~7 label', later, system=True),
+            'an agent under the owner account': note('ada', LINE + 'Note.', later),
+        }
+        for cases, waits in ((answers, False), (waiting, True)):
+            for case, written in cases.items():
+                with self.subTest(case=case):
+                    self.notes('merge_requests', 1, written, question)
+                    [pr] = self.parser(prs=[merge_request(1, labels=['ready-for-human'])])['pull_requests']
+                    self.assertEqual(pr['waiting_on_owner'], waits)
+
+    def churn(self, **answer):
+        self.config('charters = ["gitlab.com/acme/maintaining"]\nimprove_lines = 4\nimprove_days = 0')
+        self.run_script('record', '--audit', 'improve', PARSER, 'h0')
+        self.lab[lab(f'{lab_project("acme/tools/parser")}/repository/compare?from=h0&to=h1')] = {
+            'compare_timeout': False, **answer}
+        return self.parser()['audits']['improve']
+
+    def test_churn_is_counted_from_the_diffs(self):
+        def diff(text):
+            return {'diff': text, 'too_large': False, 'collapsed': False}
+        # A removed line that starts with `--` reads `---` in a hunk and is still a changed line.
+        some = diff('@@ -1,3 +1,3 @@ def f():\n context\n--- old\n+new\n')
+        audit = self.churn(diffs=[some, diff('Binary files a/x and b/x differ\n')])
+        self.assertEqual((audit['due'], audit['lines'], audit['scope']), (False, 2, 'changes'))
+        audit = self.churn(diffs=[some, diff('@@ -0,0 +1,2 @@\n+a\n+b\n\\ No newline at end of file\n')])
+        self.assertEqual((audit['due'], audit['lines'], audit['since']), (True, 4, 'h0'))
+
+    def omitted(self, path, old=None, new=None, **flags):
+        """A changed file whose diff GitLab leaves out, with its text before and after."""
+        for ref, text in (('h0', old), ('h1', new)):
+            if text is not None:
+                self.lab[lab(f'{lab_project("acme/tools/parser")}/repository/files/{path}/raw?ref={ref}')] = text
+        return {'old_path': path, 'new_path': path, 'diff': '', 'too_large': False, 'collapsed': False, **flags}
+
+    def test_a_file_whose_diff_gitlab_leaves_out_is_counted_from_its_two_versions(self):
+        small = self.omitted('uv.lock', 'a\nb\nc\n', 'a\nB\nc\n', collapsed=True)
+        audit = self.churn(diffs=[small])
+        self.assertEqual((audit['due'], audit['lines']), (False, 2))
+        added = self.omitted('new.lock', None, 'a\na\nb\n', too_large=True)
+        audit = self.churn(diffs=[small, added])
+        self.assertEqual((audit['due'], audit['lines']), (True, 5))
+
+    def test_a_comparison_gitlab_cuts_short_counts_as_enough_churn(self):
+        many = [self.omitted(f'f{number}', collapsed=True) for number in range(21)]
+        for answer in ({'diffs': many}, {'diffs': [], 'compare_timeout': True}):
+            with self.subTest(answer=answer):
+                audit = self.churn(**answer)
+                self.assertTrue(audit['due'])
+                self.assertEqual(audit['scope'], 'changes')
+
+    def test_a_lost_audit_commit_makes_a_full_audit_due(self):
+        self.run_script('record', '--audit', 'improve', PARSER, 'gone')
+        audit = self.parser()['audits']['improve']
+        self.assertEqual((audit['due'], audit['scope']), (True, 'full'))
+        self.assertIn('gone', audit['reason'])
+
+    def test_merged_work_since_the_version_changed_makes_a_release_due(self):
+        self.lab_charter('acme/maintaining', LAB_FLEET.replace('Requesters:', 'Releases: batched\nRequesters:'))
+        self.run_script('record', '--audit', 'improve', PARSER, 'h1')
+        project = lab_project('acme/tools/parser')
+
+        def state(**repo):
+            self.lab_repo('acme/tools/parser', **repo)
+            history = [('c3', '2026-03-01T00:00:00.000+00:00', '1.2.0'), ('c2', '2026-02-01T00:00:00.000+00:00', '1.2.0'),
+                       ('c1', '2026-01-01T00:00:00.000+00:00', '1.1.0')]
+            self.lab[lab(f'{project}/repository/commits?path=pyproject.toml&ref_name=main&per_page=20')] = [
+                {'id': sha, 'committed_date': date} for sha, date, _ in history]
+            for sha, _, version in history:
+                self.lab[lab(f'{project}/repository/files/pyproject.toml/raw?ref={sha}')] = f'version = "{version}"\n'
+            self.lab[lab(f'{project}/repository/commits/c2/merge_requests')] = [
+                {'iid': 6, 'merged_at': '2026-02-03T00:00:00.000Z'}, {'iid': 5, 'merged_at': None}]
+            self.lab[lab(f'{project}/merge_requests?state=merged&target_branch=main&order_by=merged_at&per_page=100')] = [
+                {'iid': number, 'description': body, 'merged_at': f'2026-{at}T00:00:00.000Z'} for number, body, at in (
+                    (9, LINE, '03-05'), (8, None, '03-04'), (7, LINE, '02-10'), (6, LINE, '02-03'), (4, LINE, '02-02'))]
+            return self.observe()[1][PARSER]
+
+        repo = state()
+        self.assertEqual((repo['unreleased'], repo['release_due'], repo['quiet']), ([7, 9], True, False))
+        # A claimed release issue is stuck only while no open merge request closes it.
+        self.run_script('record', '--release', PARSER, '20')
+        closed_by = lab(f'{project}/issues/20/closed_by?per_page=100', '--paginate', '--output', 'ndjson')
+        for merge_requests, quiet in (([], False), ([{'iid': 30, 'state': 'merged'}], False), ([{'iid': 31, 'state': 'opened'}], True)):
+            with self.subTest(merge_requests=merge_requests):
+                self.lab[closed_by] = merge_requests
+                repo = state(issues=[lab_issue(20, ['agent:claimed'])])
+                self.assertEqual((repo['release_issue'], repo['release_due'], repo['quiet']), (20, False, quiet))
+
+    def test_a_verdict_on_a_merge_request_is_remembered(self):
+        self.lab[lab(f'{lab_project("acme/tools/parser")}/merge_requests/1')] = merge_request(1)
+        self.run_script('record', '--verdict', 'GitLab.com/acme/tools/parser', '1', 'sent-back')
+        self.assertEqual(self.state()['verdicts'][PARSER]['1'], {'verdict': 'sent-back', 'sha': 'sha-1', 'base': 'main'})
+        self.assertEqual(self.parser(prs=[merge_request(1)])['pull_requests'][0]['next'], 'rerun')
+        self.assertEqual(self.parser(prs=[merge_request(1, sha='pushed')])['pull_requests'][0]['next'], 'gate')
+
+    def test_a_record_needs_the_full_gitlab_name(self):
+        for name in ('acme/tools/parser', 'gitlab.com/parser', 'gitlab.com//parser'):
+            with self.subTest(name=name):
+                out = self.run_script('record', '--served', name, check=False)
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn('gitlab.com/', out.stderr)
+        self.run_script('record', '--served', PARSER, 'github.com/acme/units')
+        self.assertEqual(set(self.state()['served']), {PARSER, 'acme/units'})
+
+    def test_a_charter_name_that_is_no_repo_is_an_error(self):
+        self.config('charters = ["gitlab.com/acme/maintaining", "acme/tools/parser"]')
+        result, repos = self.observe()
+        self.assertEqual([error['charter'] for error in result['errors']], ['acme/tools/parser'])
+        self.assertEqual(set(repos), {PARSER, 'acme/units'})
+
+    def test_a_read_that_fails_is_an_error_for_its_repo_not_an_empty_answer(self):
+        project = lab_project('acme/tools/parser')
+        for call in (lab_list(f'{project}/issues?state=opened'), lab_list(f'{project}/merge_requests?state=opened'),
+                     lab(f'{project}/repository/commits/main')):
+            with self.subTest(call=call):
+                kept, self.lab[call] = self.lab[call], {'fails': 'glab: 429 Too Many Requests (HTTP 429)'}
+                _, repos = self.observe()
+                self.assertIn('HTTP 429', repos[PARSER]['error'])
+                self.assertNotIn('error', repos['acme/units'])
+                self.lab[call] = kept
+
+    def test_a_forge_that_cannot_be_reached_leaves_the_other_one_observed(self):
+        del self.lab[lab('user')]
+        out = self.run_script(check=False)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn('glab auth status --hostname gitlab.com', out.stderr)
+        self.config('charters = ["acme/maintaining", "gitlab.com/acme/maintaining"]')
+        self.repo('acme/parser')
+        result, repos = self.observe()
+        self.assertEqual(set(repos), {'acme/parser', 'acme/units'})
+        [error] = result['errors']
+        self.assertEqual(error['charter'], 'gitlab.com/acme/maintaining')
+        self.assertIn('glab auth status', error['error'])
+
+    def test_a_github_only_setup_never_calls_glab(self):
+        (self.base / 'bin' / 'glab').unlink()
+        self.config('charters = ["acme/maintaining"]')
+        self.repo('acme/parser')
+        self.assertEqual(set(self.observe()[1]), {'acme/parser', 'acme/units'})
+
+    def test_a_missing_glab_is_an_error_not_a_crash(self):
+        (self.base / 'bin' / 'glab').unlink()
+        out = self.run_script(check=False, path=str(self.base / 'bin'))
+        self.assertNotEqual(out.returncode, 0)
+        self.assertNotIn('Traceback', out.stderr)
+        self.assertIn('glab', out.stderr)
 
 
 class WindowTests(unittest.TestCase):

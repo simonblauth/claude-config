@@ -14,7 +14,7 @@ Every `observe` command below is `uv run --script <this skill's directory>/scrip
 - `budget`: the caps of step 4.
 - `repos`: one entry per covered repo, longest unserved first. Work them in that order. An entry with `error` or `quiet: true` gets no further call. Its pull requests marked `waiting_on_owner` still go into the report.
 
-Each repo entry names its `charter`: the repo whose `MAINTAINING.md` governs it. Read each named charter once, from that repo's default branch. A charter that covers several repos holds for each of them; an entry that starts with a repo's name holds for that repo only.
+Each repo entry gives its `repo` by the name SKILL.md defines, which also says which forge file applies. Pass that name unchanged to `observe record`. The entry names its `charter` too: the repo whose `MAINTAINING.md` governs it. Read each named charter once, from that repo's default branch. A charter that covers several repos holds for each of them; an entry that starts with a repo's name holds for that repo only.
 
 ## 2. Decide the open pull requests
 
@@ -88,4 +88,4 @@ A wake with nothing to do writes one line saying so.
 
 **The vault.** When the vault at `$VAULT_DIR` (default `~/vault`) has a `maintainer` type in its `schema.yaml`, the report also goes there. Read "Maintainer notes" in the vault's `CLAUDE.md` and, for each charter, write its note in that shape, creating the note on the charter's first wake: section 1 becomes `Needs you`, each observed repo gets a `Repos` line, and every merge, send-back, escalation, filed issue and audit of this wake gets a `Log` line. Sync as the vault's `CLAUDE.md` says, then follow the `dashboard` skill to refresh the dashboard.
 
-**Done when** every repo that was not quiet has a line in the report or sits under "Left for the next wake", every merge in the changelog reads `MERGED` in a `gh pr view` of this turn, no run of this wake is still working, and a vault that takes maintainer notes holds this wake's lines.
+**Done when** every repo that was not quiet has a line in the report or sits under "Left for the next wake", every merge in the changelog reads as merged by **Merge state** in this turn, no run of this wake is still working, and a vault that takes maintainer notes holds this wake's lines.

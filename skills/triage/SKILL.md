@@ -8,9 +8,15 @@ disable-model-invocation: true
 
 Move issues on the project issue tracker through a small state machine of triage roles.
 
-The issue tracker is the forge of `origin`: use `gh` on GitHub and `glab` on GitLab.
+The issue tracker is the forge of `origin`: use `gh` on GitHub and `glab` on GitLab. On GitLab, a pull request is a merge request, and five things differ:
 
-When the maintainer names a pull request, triage covers it too: **a PR is an issue with attached code**, using the same roles, same states, and same machine, with a few deltas marked "for a PR" below. Resolve a bare `#42` to whichever of the two the forge reports.
+- **Project.** Pass `-R "$(git remote get-url origin)"` to every `glab` command except `glab api`, which takes the project in its path. Without it, `glab` takes the remote called `upstream` when the clone has one.
+- **Numbers.** `#42` is an issue and `!42` a merge request, numbered separately.
+- **Lists.** `glab issue list` stops at 30 issues, newest first. Read each bucket whole with `glab api --hostname <host> --paginate 'projects/<id>/issues?state=opened&labels=<label>&per_page=100'`, where `<id>` is the path of `origin` without `.git` and with every `/` written `%2F`. `labels=None` selects the unlabeled ones.
+- **Comments.** An issue's notes include system notes, such as the one a label change leaves. Those are marked `"system": true` and are no reporter activity.
+- **Closing.** GitLab keeps no reason for closing an issue, so the `wontfix` label is the only record that one was not carried out. For a rejection, set it before you close, and leave it on. An issue you close as already implemented gets no `wontfix` label: remove its state role and close it, so that the issues depending on it count it as landed.
+
+When the maintainer names a pull request, triage covers it too: **a PR is an issue with attached code**, using the same roles, same states, and same machine, with a few deltas marked "for a PR" below. On GitHub, resolve a bare `#42` to whichever of the two the forge reports.
 
 Every comment or issue posted to the issue tracker during triage **must** start with your attribution line, as the global instructions define it, with the activity `running triage`.
 

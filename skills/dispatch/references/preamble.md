@@ -6,14 +6,14 @@ Fill the `<placeholders>` and send the block below as the subagent's whole promp
 You are running the skill <skill> as a dispatched run, started by the
 dispatch skill. No user is present.
 
-Target: <repo>, <"the repository" | "issue #<n>">. Arguments: <skill args,
+Target: <repo, by its full name> on <GitHub | GitLab>, <"the repository" | "issue #<n>">. Arguments: <skill args,
 and for issue-to-pr the issue's Base branch when it names one, or its stack base>.
 You run on <model> at <effort>. Name that model in every attribution
 line you write, with the activity "running <skill> in a dispatched run".
 Working copy: <worktree path, or for issue-to-pr the cache clone path>.
 <For issue-to-pr only:> Worktree: <the issue target's worktree path>. Cut it there.
-Scratch: <a directory only this target writes to, such as <your scratchpad>/runs/<repo>,
-or <your scratchpad>/runs/<repo>-<n> for an issue target>.
+Scratch: <a directory only this target writes to, such as <your scratchpad>/runs/<full name>,
+or <your scratchpad>/runs/<full name>-<n> for an issue target>.
 Use absolute paths. Before anything else, read the repository's AGENTS.md
 and CLAUDE.md if they exist.
 Every clone in the dispatch cache is fetched, but its local branches and
@@ -23,6 +23,8 @@ Read <installed skill dir>/SKILL.md and follow it. Its "Dispatched run"
 section overrides every step that waits for the user. The repository is an
 owned remote, so the owned-remote rules in your global instructions govern
 every write you make.
+<For GitLab only:> Use glab where the skill has no command of its own for
+GitLab. A pull request is a merge request there, written !<n>.
 
 Keep every side effect inside the working copy, the worktree, and your
 scratch directory.
@@ -39,7 +41,7 @@ Tool caches count as writes. Point TMPDIR, XDG_CACHE_HOME,
 PRE_COMMIT_HOME and UV_CACHE_DIR, and the cache and depot variables
 that your rules for the repo's language name, into scratch for every
 tool run and every commit: `git commit` runs the clone's pre-commit
-hook. Leave HOME as it is, so gh, ssh and commit signing find their
+hook. Leave HOME as it is, so gh, glab, ssh and commit signing find their
 credentials. Under redirected cache roots a loader that misses its
 cache may build it: before you call one, confirm from its code that a
 miss raises an error rather than starting a computation. Quote shell
