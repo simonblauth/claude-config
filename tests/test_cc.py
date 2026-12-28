@@ -352,6 +352,61 @@ class MachineConfigTests(InstallBase):
         self.assertTrue((claude / 'rules/julia.md').exists())
         self.assertFalse((claude / 'rules/compute.md').exists())
 
+    def main(self, *argv):
+        with patch('sys.argv', ['cc.py', *argv]), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cc.main(), 0)
+        return output.getvalue()
+
+    def installed(self):
+        return {t for t in cc.TARGETS if (cc.install_roots(t).get('plugin') or cc.config_dir(t)).exists()}
+
+    def checked(self, *argv):
+        """The runtimes that a plain check reports on, in order."""
+        return re.findall(r'^claude-config.*\((\w+)\)', self.main('check', '--local-only', *argv), re.MULTILINE)
+
+    def test_install_and_check_use_the_configured_targets(self):
+        self.config.write_text('targets = ["codex", "antigravity"]\n')
+        self.main('install')
+        self.assertEqual(self.installed(), {'codex', 'antigravity'})
+        self.assertEqual(self.checked(), ['codex', 'antigravity'])
+
+    def test_a_target_argument_overrides_the_configured_targets(self):
+        self.config.write_text('targets = ["claude", "codex"]\n')
+        self.main('install', '--target', 'antigravity')
+        self.assertEqual(self.installed(), {'antigravity'})
+
+    def test_a_target_argument_overrides_the_configured_targets_for_check(self):
+        self.config.write_text('targets = ["claude"]\n')
+        self.assertEqual(self.checked('--target', 'antigravity'), ['antigravity'])
+        report = json.loads(self.main('check', '--local-only', '--hook', '--target', 'codex'))['systemMessage']
+        self.assertTrue(report.startswith('claude-config drift (codex)'))
+
+    def test_without_configured_targets_only_claude_installs(self):
+        self.main('install')
+        self.assertEqual(self.installed(), {'claude'})
+
+    def test_a_config_file_without_targets_checks_only_claude(self):
+        self.config.write_text('[vars]\nx = "1"\n')
+        self.assertEqual(self.checked(), ['claude'])
+
+    def test_a_hook_without_a_target_checks_only_claude(self):
+        self.config.write_text('targets = ["codex", "antigravity"]\n')
+        report = json.loads(self.main('check', '--local-only', '--hook'))['systemMessage']
+        self.assertIn('(claude)', report)
+
+    def test_check_help_names_the_hook_default(self):
+        with patch('sys.argv', ['cc.py', 'check', '--help']), \
+                contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+            cc.main()
+        self.assertIn('with --hook, claude', ' '.join(output.getvalue().split()))
+
+    def test_invalid_targets_are_refused(self):
+        for value in ('"claude"', '[]', '["cursor"]', '[1]', '[["claude"]]', '["codex", "codex"]'):
+            with self.subTest(value):
+                self.config.write_text(f'targets = {value}\n')
+                with self.assertRaisesRegex(ValueError, 'config.toml: targets'):
+                    cc.machine_config()
+
     def test_a_source_picks_nothing_by_default(self):
         self.with_source(select='')
         with self.assertRaisesRegex(ValueError, 'config.toml'):
