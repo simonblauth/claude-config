@@ -360,14 +360,15 @@ class MachineConfigTests(InstallBase):
     def installed(self):
         return {t for t in cc.TARGETS if (cc.install_roots(t).get('plugin') or cc.config_dir(t)).exists()}
 
+    def checked(self, *argv):
+        """The runtimes that a plain check reports on, in order."""
+        return re.findall(r'^claude-config.*\((\w+)\)', self.main('check', '--local-only', *argv), re.MULTILINE)
+
     def test_install_and_check_use_the_configured_targets(self):
         self.config.write_text('targets = ["claude", "codex"]\n')
         self.main('install')
         self.assertEqual(self.installed(), {'claude', 'codex'})
-        checked = self.main('check', '--local-only')
-        self.assertIn('(claude)', checked)
-        self.assertIn('(codex)', checked)
-        self.assertNotIn('(antigravity)', checked)
+        self.assertEqual(self.checked(), ['claude', 'codex'])
 
     def test_a_target_argument_overrides_the_configured_targets(self):
         self.config.write_text('targets = ["claude", "codex"]\n')
@@ -376,8 +377,7 @@ class MachineConfigTests(InstallBase):
 
     def test_a_target_argument_overrides_the_configured_targets_for_check(self):
         self.config.write_text('targets = ["claude", "codex"]\n')
-        self.assertTrue(self.main('check', '--local-only', '--target', 'antigravity')
-                        .startswith('claude-config drift (antigravity)'))
+        self.assertEqual(self.checked('--target', 'antigravity'), ['antigravity'])
         report = json.loads(self.main('check', '--local-only', '--hook', '--target', 'codex'))['systemMessage']
         self.assertTrue(report.startswith('claude-config drift (codex)'))
 
