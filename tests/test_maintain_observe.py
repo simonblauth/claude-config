@@ -818,7 +818,7 @@ class ObserveTests(Fixture):
 LAB_FLEET = '''# Maintaining the fleet
 
 ## Scope
-Owner: @ada
+Owner: @ada, github.com/ada
 Requesters: anyone with access
 - acme/tools/parser
 - github.com/acme/units
@@ -828,6 +828,8 @@ merge
 - acme/tools/parser: shadow
 '''
 PARSER = 'gitlab.com/acme/tools/parser'
+# The GitHub charter with a GitLab repo in its Scope. The owner has another login there.
+BOTH_FLEET = FLEET.replace('- acme/parser', f'- {PARSER}').replace('Owner: @ada', 'Owner: `@ada`, `gitlab.com/ada-lab`')
 
 
 def lab(path, *flags):
@@ -898,11 +900,40 @@ class GitLabTests(Fixture):
 
     def test_a_github_charter_names_a_gitlab_repo_by_its_host(self):
         self.config('charters = ["acme/maintaining"]')
-        self.answer('acme/maintaining', FLEET.replace('- acme/parser', f'- {PARSER}').replace(
+        self.answer('acme/maintaining', BOTH_FLEET.replace(
             '- acme/units: shadow', f'- acme/units: shadow\n- {PARSER}: shadow'))
         result, repos = self.observe()
         self.assertEqual(result['errors'], [])
         self.assertEqual({name: repo['autonomy'] for name, repo in repos.items()}, {PARSER: 'shadow', 'acme/units': 'shadow'})
+
+    def answered_by(self, author, charter):
+        """The errors, whether `author` answers an escalated merge request, and whether their issue is a request."""
+        self.config('charters = ["acme/maintaining"]')
+        self.answer('acme/maintaining', charter)
+        self.lab_repo('acme/tools/parser', prs=[merge_request(1, labels=['ready-for-human'])],
+                      issues=[lab_issue(5, ['ready-for-agent'], login=author)])
+        self.notes('merge_requests', 1, note('ada-lab', LINE + 'Merge?', '2026-01-05T01:00:00Z'),
+                   note(author, 'merge it', '2026-01-06T01:00:00Z'))
+        result, repos = self.observe()
+        repo = repos[PARSER]
+        return (result['errors'], not repo['pull_requests'][0]['waiting_on_owner'], repo['issues']['ready'][0]['requester'])
+
+    def test_a_login_counts_only_on_the_forge_it_belongs_to(self):
+        only_owner = BOTH_FLEET.replace('Requesters: anyone with access\n', '')
+        self.assertEqual(self.answered_by('Ada-Lab', only_owner), ([], True, True))
+        self.assertEqual(self.answered_by('ada', only_owner), ([], False, False))
+        listed = BOTH_FLEET.replace('anyone with access', 'grace, gitlab.com/grace-lab')
+        self.assertEqual(self.answered_by('grace-lab', listed), ([], False, True))
+        self.assertEqual(self.answered_by('grace', listed), ([], False, False))
+
+    def test_a_forge_where_the_charter_names_no_owner_is_an_error_and_nobody_is_the_owner_there(self):
+        nameless = BOTH_FLEET.replace(', `gitlab.com/ada-lab`', '').replace('Requesters: anyone with access\n', '')
+        for author in ('ada', 'ada-lab', ''):
+            with self.subTest(author=author):
+                errors, answered, requester = self.answered_by(author, nameless)
+                self.assertEqual((answered, requester), (False, False))
+                [error] = errors
+                self.assertIn('gitlab.com', error['error'])
 
     def test_a_scope_entry_without_the_host_it_needs_is_an_error(self):
         self.config('charters = ["acme/maintaining"]')
@@ -924,7 +955,7 @@ class GitLabTests(Fixture):
 
     def test_an_autonomy_line_may_leave_the_host_of_a_repo_in_scope_out(self):
         self.config('charters = ["acme/maintaining"]')
-        self.answer('acme/maintaining', FLEET.replace('- acme/parser', f'- {PARSER}').replace(
+        self.answer('acme/maintaining', BOTH_FLEET.replace(
             '- acme/units: shadow', '- acme/tools/parser: shadow'))
         result, repos = self.observe()
         self.assertEqual(result['errors'], [])

@@ -408,7 +408,7 @@ class CharterError(Exception):
 def parse_charter(text, repo):
     """The parts of a charter this script acts on. The maintainer agent reads the rest itself.
 
-    A repo it names without a host is on the forge the charter is on.
+    A repo or a login it names without a host is on the forge the charter is on.
     """
     host = locate(repo)[0]
     scope = section(text, 'Scope')
@@ -437,14 +437,20 @@ def parse_charter(text, repo):
                 continue
             key = homes[0]
         levels[key] = level
+    owners = field(scope, 'Owner') or ''
+    ownerless = sorted({locate(listed)[0] for listed in repos.values()} - {host})
+    ownerless = [elsewhere for elsewhere in ownerless if not logins(owners, elsewhere, host)]
     default = re.search(r'\b(merge|shadow)\b', re.sub(rf'^\s*[-*]\s*`?{REPO}.*$', '', autonomy, flags=re.M))
     return {
-        'owner': login(field(scope, 'Owner') or ''),
+        'host': host,
+        'owner': owners,
         'requesters': (field(scope, 'Requesters') or 'owner').replace('`', ''),
         'releases': releases,
         'repos': list(repos.values()),
         'problems': [f'its Scope lists {entry}, which names no repo: {NAME_FORMS}' for entry in unnamed]
-                    + [f'its Autonomy names {entry}, which its Scope does not list' for entry in unscoped],
+                    + [f'its Autonomy names {entry}, which its Scope does not list' for entry in unscoped]
+                    + [f'its Owner line names no login on {elsewhere}, so nobody counts as the owner there: '
+                       f'add {elsewhere}/<login>' for elsewhere in ownerless],
         'autonomy': default.group(1) if default else 'shadow',
         'autonomy_by_repo': levels,
     }
@@ -455,9 +461,23 @@ def same(repo):
     return repo.lower()
 
 
-def login(text):
-    """A forge login as a charter may write it: in backticks, with an `@`."""
-    return text.strip().strip('`').lstrip('@')
+def logins(text, host, home):
+    """The logins of a comma-separated charter line that belong to `host`.
+
+    One name can be two people on two forges, so a login without a host counts only on `home`, the charter's forge.
+    A login may stand in backticks and start with an `@`.
+    """
+    found = []
+    for entry in text.split(','):
+        at, _, name = entry.strip().strip('`').lstrip('@').rpartition('/')
+        if name and (at.lower() or home) == host:
+            found.append(name.lstrip('@'))
+    return found
+
+
+def owner_on(charter, repo):
+    """The owner's login on the repo's forge, empty when the charter names none there."""
+    return ', '.join(logins(charter['owner'], locate(repo)[0], charter['host']))
 
 
 def fetch_charter(repo):
@@ -468,10 +488,10 @@ def fetch_charter(repo):
     return forge(repo).file('MAINTAINING.md')
 
 
-def is_requester(issue, charter, source):
+def is_requester(issue, charter, repo, source):
     # Logins match without regard to case.
     rule, author = charter['requesters'].strip().lower(), issue['author'].lower()
-    if author == charter['owner'].lower():
+    if author and author == owner_on(charter, repo).lower():
         return True
     if rule == 'owner':
         return False
@@ -479,7 +499,7 @@ def is_requester(issue, charter, source):
         return source.can_push(issue)
     if rule == 'contributors':
         return source.can_push(issue) or source.has_contributed(issue)
-    return author in {login(name).lower() for name in rule.split(',')}
+    return author in logins(rule, locate(repo)[0], charter['host'])
 
 
 def attributed(body):
@@ -495,7 +515,7 @@ def owner_answered(written, owner):
     own. An approval or a request for changes answers without a body.
     """
     asked = max((entry['at'] for entry in written if attributed(entry['body'])), default='')
-    return any((entry['body'].strip() or entry['decides']) and entry['author'].lower() == owner.lower()
+    return any((entry['body'].strip() or entry['decides']) and entry['author'] and entry['author'].lower() == owner.lower()
                and entry['at'] > asked and not attributed(entry['body']) for entry in written)
 
 
@@ -651,7 +671,7 @@ def observe_repo(repo, charter, charter_repo, state, config, now):
             'parked': agent and (pr['draft'] or 'hold' in labels),
             # The question is asked and the owner has not answered: the next wake has nothing to add.
             'waiting_on_owner': (agent and escalated
-                                 and not owner_answered(source.pull_writings(pr['number']), charter['owner'])),
+                                 and not owner_answered(source.pull_writings(pr['number']), owner_on(charter, repo))),
         })
         prs[-1]['next'], prs[-1]['below_gone'] = (
             what_next(prs[-1], record, info['branch'], open_heads) if agent else (None, False))
@@ -664,7 +684,7 @@ def observe_repo(repo, charter, charter_repo, state, config, now):
         labels = {label.lower() for label in issue['labels']}
         entry = {
             'number': issue['number'], 'title': issue['title'], 'author': issue['author'],
-            'requester': is_requester(issue, charter, source),
+            'requester': is_requester(issue, charter, repo, source),
             'agent_filed': attributed(issue['body']),
         }
         if labels & {'source:improve', 'source:architecture'}:
@@ -707,7 +727,7 @@ def observe_repo(repo, charter, charter_repo, state, config, now):
                      and not source.has_open_pull(release_issue, open_prs))
     work = work or release_due or release_stuck
     return {
-        'repo': repo, 'charter': charter_repo, 'owner': charter['owner'], 'requesters': charter['requesters'],
+        'repo': repo, 'charter': charter_repo, 'owner': owner_on(charter, repo), 'requesters': charter['requesters'],
         'releases': charter['releases'], 'unreleased': waits_for_release, 'release_due': release_due, 'release_issue': release_issue,
         'autonomy': charter['autonomy_by_repo'].get(same(repo), charter['autonomy']),
         'default_branch': info['branch'], 'head': head, 'last_served': state['served'].get(same(repo)),
