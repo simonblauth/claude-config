@@ -365,10 +365,10 @@ class MachineConfigTests(InstallBase):
         return re.findall(r'^claude-config.*\((\w+)\)', self.main('check', '--local-only', *argv), re.MULTILINE)
 
     def test_install_and_check_use_the_configured_targets(self):
-        self.config.write_text('targets = ["claude", "codex"]\n')
+        self.config.write_text('targets = ["codex", "antigravity"]\n')
         self.main('install')
-        self.assertEqual(self.installed(), {'claude', 'codex'})
-        self.assertEqual(self.checked(), ['claude', 'codex'])
+        self.assertEqual(self.installed(), {'codex', 'antigravity'})
+        self.assertEqual(self.checked(), ['codex', 'antigravity'])
 
     def test_a_target_argument_overrides_the_configured_targets(self):
         self.config.write_text('targets = ["claude", "codex"]\n')
@@ -376,7 +376,7 @@ class MachineConfigTests(InstallBase):
         self.assertEqual(self.installed(), {'antigravity'})
 
     def test_a_target_argument_overrides_the_configured_targets_for_check(self):
-        self.config.write_text('targets = ["claude", "codex"]\n')
+        self.config.write_text('targets = ["claude"]\n')
         self.assertEqual(self.checked('--target', 'antigravity'), ['antigravity'])
         report = json.loads(self.main('check', '--local-only', '--hook', '--target', 'codex'))['systemMessage']
         self.assertTrue(report.startswith('claude-config drift (codex)'))
