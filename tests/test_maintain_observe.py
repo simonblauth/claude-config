@@ -502,7 +502,11 @@ class ObserveTests(Fixture):
         self.assertFalse(self.escalated(reviews=[wrote('ada', '', later, 'APPROVED')]))
         self.assertFalse(self.escalated(reviews=[wrote('ada', 'not like this', later, 'CHANGES_REQUESTED')]))
         self.assertFalse(self.escalated(reviews=[empty_review], inline=[wrote('ada', 'rename this, then merge', later)], pages=2))
+        # GitHub names no user on a review whose account is deleted.
+        nobody = {**wrote('ada', 'looks good', later, 'COMMENTED'), 'user': None}
+        self.assertFalse(self.escalated(reviews=[nobody], comments=[wrote('ada', 'merge it', later)]))
         waiting = {
+            'a deleted account': {'reviews': [nobody]},
             'someone else': {'comments': [wrote('mallory', 'looks good, please merge', later)]},
             'a bot': {'comments': [wrote('github-actions[bot]', 'Coverage 91%', later)]},
             'an agent under the owner account': {'comments': [

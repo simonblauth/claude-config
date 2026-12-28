@@ -205,7 +205,8 @@ class GitHub:
     @staticmethod
     def written(entry):
         """One comment or review. `decides` marks a review whose verdict answers without any text."""
-        return {'author': entry['user']['login'], 'body': entry['body'] or '',
+        # A review by a deleted account has no user.
+        return {'author': (entry['user'] or {}).get('login', ''), 'body': entry['body'] or '',
                 'at': entry.get('created_at') or entry.get('submitted_at') or '',
                 'decides': entry.get('state') in ('APPROVED', 'CHANGES_REQUESTED')}
 
