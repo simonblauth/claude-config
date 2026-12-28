@@ -74,11 +74,11 @@ Side effects happen inline as decisions crystallize:
 
 When the `dispatch` skill started this run, no user is present. Step 1 runs as written. Step 2 files issues instead of writing the report, and step 3 does not run: the grilling belongs to whoever picks the issue up.
 
-The `gh` commands below are for GitHub. When `origin` is on GitLab, run these inside the repo instead, where `glab` fills in `:id`:
+The `gh` commands below are for GitHub. When `origin` is on GitLab, run these instead. `<url>` is `git remote get-url origin`, `<host>` is its host, and `<id>` is its path without `.git` and with every `/` written `%2F`. Without them, `glab` takes the remote called `upstream` when the clone has one:
 
-- issues: `glab api --paginate 'projects/:id/issues?labels=source:architecture&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, description}'`. GitLab keeps no reason for closing an issue: a closed one was rejected when it carries the `wontfix` label.
-- open merge requests: `glab api --paginate 'projects/:id/merge_requests?state=opened&per_page=100' --jq '.[] | {iid, title, description}'`, and the files of one with `glab api --paginate 'projects/:id/merge_requests/<iid>/diffs?per_page=100' --jq '.[].new_path'`
-- filing: `glab issue create --title "<title>" --label source:architecture,needs-triage --description-file <file> --yes`
+- issues: `glab api --hostname <host> --paginate 'projects/<id>/issues?labels=source:architecture&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, description}'`. GitLab keeps no reason for closing an issue: a closed one was rejected when it carries the `wontfix` label.
+- open merge requests: `glab api --hostname <host> --paginate 'projects/<id>/merge_requests?state=opened&per_page=100' --jq '.[] | {iid, title, description}'`, and the files of one with `glab api --hostname <host> --paginate 'projects/<id>/merge_requests/<iid>/diffs?per_page=100' --jq '.[].new_path'`
+- filing: `glab issue create -R <url> --title "<title>" --label source:architecture,needs-triage --description-file <file> --yes`
 
 Use a `--paginate` listing only when the call exits 0: a rate limit can stop it after some pages.
 

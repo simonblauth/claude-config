@@ -57,17 +57,25 @@ class WizardForgeTests(unittest.TestCase):
                 self.assertEqual(writes, [['gh secret set KEY', 's3cret value'], ['gh variable set MODE --body fast', '']])
                 self.assertIn('set 1 GitHub secret(s): KEY', printed)
 
+    def test_a_fork_sets_its_own_secrets_and_not_upstreams(self):
+        # With no project named, glab takes the remote called upstream.
+        subprocess.run(['git', '-C', str(self.repo), 'remote', 'add', 'upstream', 'https://gitlab.com/acme/parser'], check=True)
+        writes, _ = self.run_library('set_secret KEY s3cret-value; set_var MODE fast', 'https://gitlab.com/ada/parser',
+                                     fails=['glab variable set'])
+        self.assertEqual(len(writes), 4)
+        self.assertTrue(all('-R https://gitlab.com/ada/parser' in call for call, _ in writes), writes)
+
     def test_a_gitlab_origin_uses_glab_and_keeps_the_secret_off_the_command_line(self):
         writes, printed = self.run_library('set_secret KEY \'s3$cret\'; set_var MODE fast; finish',
                                            'git@gitlab.com:acme/tools/parser.git')
-        self.assertEqual(writes, [['glab variable set KEY --masked --hidden --raw', 's3$cret'],
-                                  ['glab variable set MODE --raw', 'fast']])
+        self.assertEqual(writes, [['glab variable set KEY -R git@gitlab.com:acme/tools/parser.git --masked --hidden --raw', 's3$cret'],
+                                  ['glab variable set MODE -R git@gitlab.com:acme/tools/parser.git --raw', 'fast']])
         self.assertIn('set 1 GitLab secret(s): KEY', printed)
 
     def test_a_self_managed_host_that_glab_knows_is_gitlab(self):
         origin = 'https://user@code.example.com/acme/parser.git'
         writes, _ = self.run_library('set_var MODE fast', origin)
-        self.assertEqual([call for call, _ in writes], ['glab variable set MODE --raw'])
+        self.assertEqual([call for call, _ in writes], [f'glab variable set MODE -R {origin} --raw'])
 
     def test_a_host_glab_does_not_know_stays_with_gh(self):
         writes, _ = self.run_library('set_var MODE fast', 'ssh://git@code.example.com:22/acme/parser.git',
@@ -78,8 +86,8 @@ class WizardForgeTests(unittest.TestCase):
         writes, printed = self.run_library('set_secret KEY s3cret-value; set_var MODE fast', 'https://gitlab.com/acme/parser',
                                            fails=['glab variable set'])
         self.assertEqual([write for write in writes if 'update' in write[0]],
-                         [['glab variable update KEY --masked --raw', 's3cret-value'],
-                          ['glab variable update MODE --raw', 'fast']])
+                         [['glab variable update KEY -R https://gitlab.com/acme/parser --masked --raw', 's3cret-value'],
+                          ['glab variable update MODE -R https://gitlab.com/acme/parser --raw', 'fast']])
         self.assertNotIn('skipped', printed)
 
     def test_a_secret_gitlab_will_not_mask_is_skipped_never_stored_unmasked(self):

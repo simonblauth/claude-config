@@ -178,13 +178,15 @@ _glab_ready() { command -v glab >/dev/null 2>&1 && glab auth status --hostname "
 # _glab_variable NAME VALUE FLAGS... creates a GitLab CI/CD variable, or updates
 # the one that exists. The value goes through standard input, where no process
 # list shows it. --raw keeps GitLab from expanding a $ in it. Only a new
-# variable can be hidden, so an update leaves --hidden out.
+# variable can be hidden, so an update leaves --hidden out. -R names origin:
+# without it, glab takes the remote called upstream when there is one.
 _glab_variable() {
-  local name="$1" value="$2" flag update=(); shift 2
+  local name="$1" value="$2" flag update=() origin; shift 2
+  origin=$(git remote get-url origin 2>/dev/null) || return 1
   for flag in "$@" --raw; do [[ "$flag" == --hidden ]] || update+=("$flag"); done
   command -v glab >/dev/null 2>&1 || return 1
-  printf '%s' "$value" | glab variable set "$name" "$@" --raw >/dev/null 2>&1 ||
-    printf '%s' "$value" | glab variable update "$name" "${update[@]}" >/dev/null 2>&1
+  printf '%s' "$value" | glab variable set "$name" -R "$origin" "$@" --raw >/dev/null 2>&1 ||
+    printf '%s' "$value" | glab variable update "$name" -R "$origin" "${update[@]}" >/dev/null 2>&1
 }
 
 # set_secret NAME VALUE sets a CI secret on the forge of origin: a GitHub Actions

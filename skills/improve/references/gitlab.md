@@ -1,19 +1,19 @@
 # GitLab
 
-The counterparts of this skill's `gh` commands, for a repo whose `origin` is on GitLab. Run them inside the repo: `glab` fills in `:id` and the host from `origin`. Quote every path. An issue is `#N` there and a merge request `!N`, numbered separately.
+The counterparts of this skill's `gh` commands, for a repo whose `origin` is on GitLab. Name the project in every command: left to itself, `glab` takes the remote called `upstream` when the clone has one. `<url>` is `git remote get-url origin`, `<host>` is its host, and `<id>` is its path with the subgroups, without `.git` and with every `/` written `%2F`. Quote every path. An issue is `#N` there and a merge request `!N`, numbered separately.
 
-**Preflight:** `glab auth status --hostname <host of origin>`
+**Preflight:** `glab auth status --hostname <host>`
 
-**Visibility:** `glab repo view -F json --jq .visibility`. Treat `internal` like `public`: every signed-in user of the instance reads it.
+**Visibility:** `glab api --hostname <host> 'projects/<id>' --jq .visibility`. Treat `internal` like `public`: every signed-in user of the instance reads it.
 
 **Open merge requests**, then the files of one that may address a finding:
 
-    glab api --paginate 'projects/:id/merge_requests?state=opened&per_page=100' --jq '.[] | {iid, title, description}'
-    glab api --paginate 'projects/:id/merge_requests/<iid>/diffs?per_page=100' --jq '.[].new_path'
+    glab api --hostname <host> --paginate 'projects/<id>/merge_requests?state=opened&per_page=100' --jq '.[] | {iid, title, description}'
+    glab api --hostname <host> --paginate 'projects/<id>/merge_requests/<iid>/diffs?per_page=100' --jq '.[].new_path'
 
 **Issues by label**, open and closed:
 
-    glab api --paginate 'projects/:id/issues?labels=source:improve&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, description}'
+    glab api --hostname <host> --paginate 'projects/<id>/issues?labels=source:improve&state=all&per_page=100' --jq '.[] | {iid, title, state, labels, description}'
 
 GitLab keeps no reason for closing an issue. A closed issue labelled `wontfix` was rejected, and any other closed issue was completed.
 
@@ -21,4 +21,4 @@ A `--paginate` call can print some pages and then fail, for example on a rate li
 
 **Create an issue.** `--label` takes several names separated by commas, and GitLab creates a label the project lacks:
 
-    glab issue create --title "<title>" --label <names> --description-file <file> --yes
+    glab issue create -R <url> --title "<title>" --label <names> --description-file <file> --yes

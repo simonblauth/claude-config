@@ -8,10 +8,11 @@ disable-model-invocation: true
 
 Move issues on the project issue tracker through a small state machine of triage roles.
 
-The issue tracker is the forge of `origin`: use `gh` on GitHub and `glab` on GitLab. On GitLab, a pull request is a merge request, and four things differ:
+The issue tracker is the forge of `origin`: use `gh` on GitHub and `glab` on GitLab. On GitLab, a pull request is a merge request, and five things differ:
 
+- **Project.** Pass `-R "$(git remote get-url origin)"` to every `glab` command except `glab api`, which takes the project in its path. Without it, `glab` takes the remote called `upstream` when the clone has one.
 - **Numbers.** `#42` is an issue and `!42` a merge request, numbered separately.
-- **Lists.** `glab issue list` stops at 30 issues, newest first. Read each bucket whole with `glab api --paginate 'projects/:id/issues?state=opened&labels=<label>&per_page=100'`, run inside the repo. `labels=None` selects the unlabeled ones.
+- **Lists.** `glab issue list` stops at 30 issues, newest first. Read each bucket whole with `glab api --hostname <host> --paginate 'projects/<id>/issues?state=opened&labels=<label>&per_page=100'`, where `<id>` is the path of `origin` without `.git` and with every `/` written `%2F`. `labels=None` selects the unlabeled ones.
 - **Comments.** An issue's notes include system notes, such as the one a label change leaves. Those are marked `"system": true` and are no reporter activity.
 - **Closing.** GitLab keeps no reason for closing an issue, so the `wontfix` label is the only record that one was not carried out. Set it before you close, and leave it on.
 

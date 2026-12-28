@@ -37,10 +37,10 @@ index c4294ad..39b2a62 100644
 +- Don't run it end-to-end yourself: it opens browsers and blocks on human input. Trace it statically instead: every value from step 1 is captured and lands where step 1 said, and every `set_secret` name exactly matches a `secrets.*` reference in CI, or on GitLab a variable that a job reads.
  - Tell the user how to run it. If it's a repeatable setup path, commit it and link it from the README so the next person runs the script instead of asking an AI.
 diff --git a/template.sh b/template.sh
-index e24d766..afaec59 100644
+index e24d766..0604563 100644
 --- a/template.sh
 +++ b/template.sh
-@@ -162,10 +162,46 @@ write_env() {
+@@ -162,10 +162,48 @@ write_env() {
    printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"
  }
  
@@ -62,13 +62,15 @@ index e24d766..afaec59 100644
 +# _glab_variable NAME VALUE FLAGS... creates a GitLab CI/CD variable, or updates
 +# the one that exists. The value goes through standard input, where no process
 +# list shows it. --raw keeps GitLab from expanding a $ in it. Only a new
-+# variable can be hidden, so an update leaves --hidden out.
++# variable can be hidden, so an update leaves --hidden out. -R names origin:
++# without it, glab takes the remote called upstream when there is one.
 +_glab_variable() {
-+  local name="$1" value="$2" flag update=(); shift 2
++  local name="$1" value="$2" flag update=() origin; shift 2
++  origin=$(git remote get-url origin 2>/dev/null) || return 1
 +  for flag in "$@" --raw; do [[ "$flag" == --hidden ]] || update+=("$flag"); done
 +  command -v glab >/dev/null 2>&1 || return 1
-+  printf '%s' "$value" | glab variable set "$name" "$@" --raw >/dev/null 2>&1 ||
-+    printf '%s' "$value" | glab variable update "$name" "${update[@]}" >/dev/null 2>&1
++  printf '%s' "$value" | glab variable set "$name" -R "$origin" "$@" --raw >/dev/null 2>&1 ||
++    printf '%s' "$value" | glab variable update "$name" -R "$origin" "${update[@]}" >/dev/null 2>&1
 +}
 +
 +# set_secret NAME VALUE sets a CI secret on the forge of origin: a GitHub Actions
@@ -90,7 +92,7 @@ index e24d766..afaec59 100644
    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
      if printf '%s' "$value" | gh secret set "$name" >/dev/null 2>&1; then
        WRITTEN_SECRET+=("$name")
-@@ -177,17 +213,22 @@ set_secret() {
+@@ -177,17 +215,22 @@ set_secret() {
    warn "skipped GitHub secret $name: gh not ready; set it later"
  }
  
@@ -118,7 +120,7 @@ index e24d766..afaec59 100644
  }
  
  # finish clears, then shows a closing summary of everything configured.
-@@ -195,7 +236,7 @@ finish() {
+@@ -195,7 +238,7 @@ finish() {
    _clear
    printf '\n%s%s  ✓ Setup complete%s\n' "$BOLD" "$GREEN" "$RESET"
    (( ${#WRITTEN_ENV[@]} ))    && note "wrote ${#WRITTEN_ENV[@]} value(s) to $ENV_FILE: ${WRITTEN_ENV[*]}"
