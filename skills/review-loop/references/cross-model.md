@@ -13,10 +13,10 @@ Both commands block writes to the repository, so a reviewer may be unable to run
 
 ## Codex reviews
 
-    codex exec -m <model> -c model_reasoning_effort=<effort> \
+    codex exec -m <model> --effort <effort> \
       --sandbox read-only --ephemeral -C <REPO> -o <out file> - < <prompt file>
 
-Per the [non-interactive docs](https://learn.chatgpt.com/docs/non-interactive-mode): `-` reads the prompt from standard input, `read-only` is also `exec`'s default sandbox and is passed anyway so the command says what it relies on, `--ephemeral` skips persisting session files, `-C` sets the working directory, and `-o` writes the final message to the file. `-m` and `-c model_reasoning_effort` take a choice from the Codex `review` row of the Models section in your instructions. For a model of `default`, leave `-m` off, so Codex runs its own configured model.
+Per the [non-interactive docs](https://learn.chatgpt.com/docs/non-interactive-mode): `-` reads the prompt from standard input, `read-only` is also `exec`'s default sandbox and is passed anyway so the command says what it relies on, `--ephemeral` skips persisting session files, `-C` sets the working directory, and `-o` writes the final message to the file. `-m` and `--effort` take a choice from the Codex `review` row of the Models section in your instructions. For a model of `default`, leave `-m` off, so Codex runs its own configured model.
 
 ## Claude reviews
 

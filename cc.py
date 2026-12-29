@@ -711,7 +711,7 @@ def cross_review_text(other: str, review: dict) -> str:
     review_choices = (f"{choices([review['default']])}, also allowed "
                       f"{choices(review['allowed']) or 'nothing else'}")
     if other == "codex":
-        return ("A `--reviewer codex` round runs `codex exec -m <model> -c model_reasoning_effort=<effort>` with "
+        return ("A `--reviewer codex` round runs `codex exec -m <model> --effort <effort>` with "
                 f"a choice from Codex's review row: {review_choices}. A model of `default` means leaving `-m` off, "
                 "so Codex uses its own configured model.")
     return ("A `--reviewer claude` round runs `claude -p --model <model> --effort <effort>` with a choice from "
