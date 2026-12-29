@@ -566,7 +566,7 @@ class ModelPolicyTests(InstallBase):
         self.assertIn('A model of `default` means leaving the model unset', codex.split('| Task |', 1)[0])
         self.assertIn('explore', claude.split('## Models', 1)[1])
         # Each runtime also learns the other's review choice, for review-loop's --reviewer claude|codex.
-        self.assertIn('`codex exec -m <model> -c model_reasoning_effort=<effort>`', claude)
+        self.assertIn('`codex exec -m <model> --effort <effort>`', claude)
         self.assertIn('`claude -p --model <model> --effort <effort>`', codex)
         self.assertIn('CLAUDE_CODE_EFFORT_LEVEL', claude)
 
